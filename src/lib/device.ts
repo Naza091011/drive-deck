@@ -1,0 +1,74 @@
+import { useEffect, useState } from 'react';
+
+export const isIOS =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** ホーム画面のアイコンから開いているか */
+export const isInstalled =
+  (navigator as { standalone?: boolean }).standalone === true ||
+  matchMedia('(display-mode: standalone)').matches;
+
+/** 運転中に画面が消えないようにする。別アプリから戻ると解除されるので取り直す。 */
+export function useWakeLock(): void {
+  useEffect(() => {
+    if (!('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let active = true;
+    const acquire = async () => {
+      if (document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+      try {
+        const next = await navigator.wakeLock.request('screen');
+        if (active) lock = next;
+        else void next.release();
+      } catch {
+        /* 低電力モードなどでは断られる。次の機会にまた頼む */
+      }
+    };
+    void acquire();
+    document.addEventListener('visibilitychange', acquire);
+    // iPhone では最初に画面へ触れるまで許可されないことがある
+    document.addEventListener('pointerup', acquire);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', acquire);
+      document.removeEventListener('pointerup', acquire);
+      void lock?.release();
+    };
+  }, []);
+}
+
+/** キーボードが出たら、見えている範囲にアプリ全体を収める（iPhone は自動では縮まない）。 */
+export function useVisibleHeight(): boolean {
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const apply = () => {
+      const open = window.innerHeight - viewport.height > 120;
+      document.documentElement.style.setProperty('--app-h', open ? `${viewport.height}px` : '100dvh');
+      if (open) window.scrollTo(0, 0);
+      setKeyboard(open);
+    };
+    apply();
+    viewport.addEventListener('resize', apply);
+    viewport.addEventListener('scroll', apply);
+    return () => {
+      viewport.removeEventListener('resize', apply);
+      viewport.removeEventListener('scroll', apply);
+    };
+  }, []);
+  return keyboard;
+}
+
+/** 一定間隔で描き直す（到着予想や曲の進みぐあい用）。 */
+export function useNow(everyMs: number, active = true): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(id);
+  }, [everyMs, active]);
+  return now;
+}
