@@ -12,7 +12,8 @@ export interface Fix extends LatLng {
   at: number;
 }
 
-export type GeoStatus = 'searching' | 'ok' | 'denied' | 'unavailable';
+/** off = まだ許可を求めていない */
+export type GeoStatus = 'off' | 'searching' | 'ok' | 'denied' | 'unavailable';
 
 export interface GeoState {
   status: GeoStatus;
@@ -20,7 +21,17 @@ export interface GeoState {
 }
 
 const LAST_KEY = 'drive-deck.lastPosition';
-const store = createStore<GeoState>({ status: 'searching', fix: null });
+/**
+ * 起動と同時に測り始めてよいか。
+ * true: 前に許可された。
+ * false: 許可されていても、起動時の要求だけは断られた（ボタンを押したときしか受け付けない iPhone がある）。
+ */
+const AUTO_KEY = 'drive-deck.locationAuto';
+/** 確認も返事も来ないまま待つ時間 */
+const SILENCE_MS = 30_000;
+
+const auto = storage.read<boolean>(AUTO_KEY) === true;
+const store = createStore<GeoState>({ status: auto ? 'searching' : 'off', fix: null });
 
 export const getGeo = store.get;
 export const useGeo = () => useStore(store);
@@ -30,17 +41,42 @@ export const lastKnownPosition = (): LatLng | null => storage.read<LatLng>(LAST_
 
 let watchId: number | null = null;
 let savedAt = 0;
+let silence: ReturnType<typeof setTimeout> | undefined;
 
-export function startGeo(): void {
+/** 一度断られたページは、開き直すまで WebKit が二度と確認しない */
+let refused = false;
+
+/** 前に許可されていれば、起動と同時に測り始める。 */
+export function resumeGeo(): void {
+  if (auto) watch(true);
+}
+
+/** ボタンを押した流れの中で呼ぶ。許可を求めて測り始め、断られたら `onDenied` を呼ぶ。 */
+export function startGeo(onDenied: () => void): void {
+  if (refused) location.reload();
+  else watch(false, onDenied);
+}
+
+function watch(atLaunch: boolean, onDenied?: () => void): void {
   if (!('geolocation' in navigator)) {
     store.set({ status: 'unavailable', fix: null });
     return;
   }
+  const giveUp = () => {
+    refused = true;
+    if (atLaunch) storage.write(AUTO_KEY, false);
+    else storage.remove(AUTO_KEY);
+    store.set({ status: atLaunch ? 'off' : 'denied', fix: null });
+  };
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-  store.set((s) => ({ ...s, status: s.fix ? s.status : 'searching' }));
+  store.set({ status: 'searching', fix: null });
+  clearTimeout(silence);
+  silence = setTimeout(giveUp, SILENCE_MS);
 
   watchId = navigator.geolocation.watchPosition(
     ({ coords, timestamp }) => {
+      clearTimeout(silence);
+      refused = false;
       const heading =
         coords.heading !== null && Number.isFinite(coords.heading) && (coords.speed ?? 0) > 1.5
           ? coords.heading
@@ -52,6 +88,7 @@ export function startGeo(): void {
         heading,
         at: timestamp,
       };
+      if (store.get().status !== 'ok' && (atLaunch || storage.read(AUTO_KEY) === null)) storage.write(AUTO_KEY, true);
       store.set({ status: 'ok', fix });
       if (Date.now() - savedAt > 30_000) {
         savedAt = Date.now();
@@ -59,8 +96,10 @@ export function startGeo(): void {
       }
     },
     (error) => {
+      clearTimeout(silence);
       if (error.code === error.PERMISSION_DENIED) {
-        store.set({ status: 'denied', fix: null });
+        giveUp();
+        onDenied?.();
       } else {
         // トンネルなどの一時的な失敗。最後の位置は残す。
         store.set((s) => ({ ...s, status: s.fix ? 'searching' : 'unavailable' }));

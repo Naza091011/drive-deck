@@ -38,7 +38,11 @@ export function useWakeLock(): void {
   }, []);
 }
 
-/** キーボードが出たら、見えている範囲にアプリ全体を収める（iPhone は自動では縮まない）。 */
+/**
+ * アプリの高さを、見えている範囲に合わせ続ける。
+ * - キーボードが出ても iPhone は自動では縮めない。
+ * - ホーム画面から開くと、起動の少し後に画面の下まで広がる（styles.css の 100vh を参照）。
+ */
 export function useVisibleHeight(): boolean {
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
@@ -46,16 +50,19 @@ export function useVisibleHeight(): boolean {
     if (!viewport) return;
     const apply = () => {
       const open = window.innerHeight - viewport.height > 120;
-      document.documentElement.style.setProperty('--app-h', open ? `${viewport.height}px` : '100dvh');
+      const full = isInstalled ? `${window.innerHeight}px` : '100dvh';
+      document.documentElement.style.setProperty('--app-h', open ? `${viewport.height}px` : full);
       if (open) window.scrollTo(0, 0);
       setKeyboard(open);
     };
     apply();
     viewport.addEventListener('resize', apply);
     viewport.addEventListener('scroll', apply);
+    window.addEventListener('resize', apply);
     return () => {
       viewport.removeEventListener('resize', apply);
       viewport.removeEventListener('scroll', apply);
+      window.removeEventListener('resize', apply);
     };
   }, []);
   return keyboard;

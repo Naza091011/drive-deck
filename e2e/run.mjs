@@ -60,7 +60,7 @@ const PORTRAIT = { viewport: { width: 393, height: 852 }, insets: { top: 59, bot
 const LANDSCAPE = { viewport: { width: 852, height: 393 }, insets: { top: 0, bottom: 21, left: 59, right: 59 } };
 const SMALL = { viewport: { width: 375, height: 667 }, insets: { top: 20, bottom: 0, left: 0, right: 0 } };
 
-async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, claude = driveAdvisor, geolocation = HERE, path = '', storage = {}, spotifyState = {}, realGoogleKeyCheck = false } = {}) {
+async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, claude = driveAdvisor, geolocation = HERE, path = '', storage = {}, spotifyState = {}, realGoogleKeyCheck = false, locationAllowed = true, homeScreen = false, init } = {}) {
   const context = await browser.newContext({
     ...devices['iPhone 15'],
     viewport: screen.viewport,
@@ -82,6 +82,16 @@ async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, c
     });
     await context.addInitScript(installGoogleFakes, PLACES);
   }
+  if (homeScreen) {
+    // iPhone のホーム画面から開いた状態の真似。100vh は画面全体（852）を指すが、見えている範囲は最初だけ短い。
+    await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
+    await context.route('**/assets/*.css', async (route) => {
+      const response = await route.fetch();
+      const css = (await response.text()).replace(/\(display-mode:\s*standalone\)/g, 'all').replace(/\b100vh\b/g, '852px');
+      return route.fulfill({ response, body: css });
+    });
+  }
+  if (init) await context.addInitScript(init);
   await context.addInitScript(
     ([s, t, extra]) => {
       if (sessionStorage.getItem('seeded')) return;
@@ -90,8 +100,9 @@ async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, c
       if (t) localStorage.setItem('drive-deck.spotify.tokens', JSON.stringify(t));
       for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, JSON.stringify(v));
     },
-    [settings, tokens, storage],
+    [settings, tokens, { ...(locationAllowed ? { 'drive-deck.locationAuto': true } : {}), ...storage }],
   );
+  context.setDefaultTimeout(15_000);
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: screen.insets });

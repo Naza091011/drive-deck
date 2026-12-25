@@ -46,6 +46,22 @@ body {
   touch-action: manipulation;
 }
 
+/*
+ * iPhone のホーム画面から開くと、画面の高さが上の時刻表示の分だけ短く扱われ、下に黒い帯が残る。
+ * 一番外側を 100vh にすると、iPhone が画面の下まで広げ直す。ブラウザで開いたときは上の指定のまま。
+ */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  body {
+    position: static;
+  }
+}
+
 h1,
 h2,
 p,
@@ -344,14 +360,6 @@ a {
   animation: twinkle 1.2s steps(2) infinite;
 }
 
-.gps--off {
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--red);
-  border-radius: 22px;
-  background: #000;
-}
-
 .map-tools {
   position: absolute;
   top: 82px;
@@ -379,6 +387,24 @@ a {
 
 .map-bottom .nav-button {
   grid-column: 1 / -1;
+}
+
+.locate-button,
+.suggestions > button.locate-button {
+  justify-self: start;
+  min-height: 50px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 25px;
+  background: var(--cream);
+  color: #0d0a0b;
+  font: 400 17px/1.2 var(--pixel);
+  white-space: nowrap;
+}
+
+.locate-button:active,
+.suggestions > button.locate-button:active {
+  background: #d8c8cc;
 }
 
 .eta {

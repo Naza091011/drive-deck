@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { isInstalled, isIOS, useNow } from '../lib/device';
 import { formatClock, formatDistance, formatDuration } from '../lib/format';
-import { getGeo, lastKnownPosition, startGeo, useGeo, type LatLng } from '../lib/geo';
+import { getGeo, lastKnownPosition, startGeo, useGeo, type GeoStatus, type LatLng } from '../lib/geo';
 import { loadMaps, lookupPlace, MAP_STYLES, mapsStatus } from '../lib/google';
 import { addHtmlMarker, type HtmlMarker } from '../lib/marker';
 import { useSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
-import { showToast } from '../lib/toast';
 import { clearTrip, destinationId, isSame, keepRouteFresh, select, useTrip } from '../lib/trip';
 import { CloseIcon, GearIcon, LocateIcon, SearchIcon } from './Icons';
+import { LocationButton } from './Location';
 import { NavButton } from './NavButton';
 
 const TOKYO: LatLng = { lat: 35.6812, lng: 139.7671 };
@@ -20,6 +20,7 @@ interface Props {
   compact: boolean;
   onSearch(): void;
   onSettings(): void;
+  onLocationHelp(): void;
 }
 
 function useMap(enabled: boolean, onTap: (at: LatLng, placeId: string | null) => void, onDrag: () => void) {
@@ -77,10 +78,11 @@ function useMap(enabled: boolean, onTap: (at: LatLng, placeId: string | null) =>
   return { host, map };
 }
 
-export function MapCard({ compact, onSearch, onSettings }: Props) {
+export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props) {
   const { googleKey } = useSettings();
   const status = useStore(mapsStatus);
   const { status: geoStatus, fix } = useGeo();
+  const located = geoStatus !== 'off' && geoStatus !== 'denied';
   const { selected, candidates } = useTrip();
   const [follow, setFollow] = useState(true);
 
@@ -169,13 +171,17 @@ export function MapCard({ compact, onSearch, onSettings }: Props) {
   }, [map, selectedId, pinKey, path, compact]);
 
   const recenter = () => {
-    if (geoStatus === 'denied') askForLocation();
-    else if (geoStatus === 'unavailable') startGeo();
     setFollow(true);
     if (map && fix) {
       map.setZoom(ZOOM);
       map.panTo(fix);
     }
+  };
+
+  const locate = () => {
+    if (geoStatus === 'denied') onLocationHelp();
+    else if (geoStatus === 'off' || geoStatus === 'unavailable') startGeo(onLocationHelp);
+    recenter();
   };
 
   const clear = () => {
@@ -232,11 +238,11 @@ export function MapCard({ compact, onSearch, onSettings }: Props) {
           </div>
 
           <footer className="map-bottom">
-            <Eta />
+            {located ? <Eta /> : <LocationButton onAsk={() => setFollow(true)} onHelp={onLocationHelp} />}
             <button
               type="button"
-              className={follow ? 'round round--on' : 'round'}
-              onClick={recenter}
+              className={follow && located ? 'round round--on' : 'round'}
+              onClick={locate}
               aria-label="現在地に戻る"
             >
               <LocateIcon />
@@ -266,25 +272,11 @@ function Eta() {
   );
 }
 
-function askForLocation(): void {
-  startGeo();
-  showToast(
-    { message: '許可が出ないときは、iPhoneの設定 → プライバシーとセキュリティ → 位置情報サービス → SafariのWebサイト' },
-    12_000,
-  );
-}
-
-function GpsBadge({ status }: { status: ReturnType<typeof useGeo>['status'] }) {
-  if (status === 'denied') {
-    return (
-      <button type="button" className="gps gps--off" onClick={askForLocation}>
-        <i className="dot dot--red" /> 位置情報オフ
-      </button>
-    );
-  }
+function GpsBadge({ status }: { status: GeoStatus }) {
+  const off = status === 'off' || status === 'denied';
   return (
-    <span className={status === 'ok' ? 'gps' : 'gps gps--searching'}>
-      <i className="dot" /> GPS
+    <span className={status === 'ok' || off ? 'gps' : 'gps gps--searching'} aria-label={off ? '現在地はオフ' : undefined}>
+      <i className={off ? 'dot dot--red' : 'dot'} /> GPS
     </span>
   );
 }

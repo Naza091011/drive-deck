@@ -8,6 +8,7 @@ import { useStore } from '../lib/store';
 import { showToast } from '../lib/toast';
 import { isSame, select, useTrip, type Destination } from '../lib/trip';
 import { ChevronDownIcon, ChevronUpIcon, DotStar, SendIcon, StopIcon } from './Icons';
+import { LocationButton } from './Location';
 import { NavButton } from './NavButton';
 
 const SUGGESTIONS = [
@@ -30,7 +31,8 @@ export function ClaudeBar({ onOpen }: { onOpen(): void }) {
   );
 }
 
-export function ClaudePanel({ onClose, onSetup }: { onClose(): void; onSetup(): void }) {
+export function ClaudePanel(props: { onClose(): void; onSetup(): void; onLocationHelp(): void }) {
+  const { onClose, onSetup, onLocationHelp } = props;
   const { anthropicKey } = useSettings();
   const { entries, busy } = useStore(chat);
   const [text, setText] = useState('');
@@ -86,6 +88,7 @@ export function ClaudePanel({ onClose, onSetup }: { onClose(): void; onSetup(): 
                 </button>
               </p>
             )}
+            <LocationButton onHelp={onLocationHelp} />
             {SUGGESTIONS.map((s) =>
               inApp ? (
                 <button type="button" key={s} onClick={() => void ask(s)}>

@@ -22,8 +22,9 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     // 画面は常に最新を優先し、つながらないときだけ保存したものを使う。
+    // 配信元は10分間の使い回しを許しているので、直した内容がすぐ届くように毎回確かめる。
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: 'no-cache' })
         .then((response) => {
           if (response.ok && !url.search) {
             const copy = response.clone();

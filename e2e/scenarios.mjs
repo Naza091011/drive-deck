@@ -75,15 +75,112 @@ export default function (t) {
     await eventually(async () => (await page.locator(NAV).getAttribute('href')).startsWith('comgooglemaps://'), '次からはアプリを直接開く');
   });
 
+  /**
+   * iPhone の真似: 設定で許可するまで確認も出さずに断り、一度断ると開き直すまで二度と確認しない。
+   * 設定が 'tap' なら、押した流れの中の要求だけを受け付ける。
+   */
+  const strictLocation = () => {
+    let denied = false;
+    window.__asked = [];
+    const watchPosition = (ok, fail) => {
+      const tapped = navigator.userActivation.isActive;
+      window.__asked.push(tapped);
+      const setting = JSON.parse(localStorage.getItem('test.iphoneSetting'));
+      if (denied || !(setting === 'on' || (setting === 'tap' && tapped))) {
+        denied = true;
+        setTimeout(() => fail({ code: 1, PERMISSION_DENIED: 1, message: 'User denied Geolocation' }));
+      } else setTimeout(() => ok({ timestamp: Date.now(), coords: { latitude: 35.3192, longitude: 139.5467, accuracy: 8, heading: null, speed: 0 } }), 50);
+      return 1;
+    };
+    Object.defineProperty(Navigator.prototype, 'geolocation', { configurable: true, value: { watchPosition, clearWatch() {} } });
+  };
+
+  scenario('位置情報: 断られたら直し方を見て、直したら使える', async (open) => {
+    const { page } = await open({ locationAllowed: false, init: strictLocation });
+    const turnOn = page.getByRole('button', { name: '現在地をオンにする' });
+    await turnOn.waitFor();
+    await dismissGoogleDialog(page);
+    assert.deepEqual(await page.evaluate(() => window.__asked), [], '押す前に許可を求めない');
+    const title = page.locator('.target strong');
+    assert.ok(await title.evaluate((e) => e.scrollWidth <= e.clientWidth), '案内の文字が途切れない');
+    await shot(page, '25-location-off');
+    await turnOn.click();
+    await page.getByRole('dialog', { name: '現在地の直し方' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__asked), [true], '押した流れの中で頼む');
+    await page.waitForTimeout(300);
+    await shot(page, '26-location-help');
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '現在地が使えないとき' }).click();
+    await page.evaluate(() => localStorage.setItem('test.iphoneSetting', '"on"'));
+    await page.getByRole('button', { name: '直したので、もう一度' }).click();
+    await turnOn.click();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal(await turnOn.count(), 0);
+    await page.locator('.eta').waitFor();
+    await page.reload();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal((await page.evaluate(() => window.__asked)).length, 1, '次からは起動と同時に測る');
+  });
+
+  scenario('位置情報: 押したときしか受け付けないiPhoneでも使える', async (open) => {
+    const { page } = await open({ storage: { 'test.iphoneSetting': 'tap' }, init: strictLocation });
+    const turnOn = page.getByRole('button', { name: '現在地をオンにする' });
+    const asked = () => page.evaluate(() => window.__asked);
+    await turnOn.waitFor();
+    assert.deepEqual(await asked(), [false], '前に許可されているので、起動と同時に頼む');
+    await turnOn.click(); // 断られたページは開き直すまで頼めないので、ここで開き直す
+    await eventually(async () => (await asked().catch(() => null))?.length === 0, '開き直す');
+    await turnOn.click();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    await page.reload();
+    await turnOn.waitFor();
+    assert.deepEqual(await asked(), [], '次からは起動時に頼まず、ボタンを待つ');
+    await turnOn.click();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal(await page.getByRole('dialog').count(), 0, '直し方の案内は出さない');
+  });
+
+  scenario('位置情報: 返事が来ないままなら、直し方を案内する', async (open) => {
+    const { page } = await open({
+      locationAllowed: false,
+      init: () => {
+        const real = window.setTimeout;
+        window.setTimeout = (run, ms, ...rest) => real(run, ms === 30_000 ? 300 : ms, ...rest);
+        Object.defineProperty(Navigator.prototype, 'geolocation', { value: { watchPosition: () => 1, clearWatch() {} } });
+      },
+    });
+    await page.getByRole('button', { name: '現在地をオンにする' }).click();
+    await page.getByRole('button', { name: '現在地が使えないとき' }).click();
+    await page.getByRole('dialog', { name: '現在地の直し方' }).waitFor();
+  });
+
   scenario('位置情報が使えないとき', async (open) => {
     const { page } = await open({ geolocation: null });
-    await page.getByRole('button', { name: /位置情報オフ/ }).click();
-    await page.getByText('位置情報サービス').waitFor();
-    await page.getByRole('status').getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '現在地をオンにする' }).waitFor();
     await askFirstSuggestion(page);
     await page.locator('.place').nth(2).waitFor();
     assert.equal(await page.getByText('所要時間は不明').count(), 3);
     assert.equal(await page.locator(`.place ${NAV}`).count(), 3, '時間が出なくてもナビは始められる');
+  });
+
+  scenario('ホーム画面から開くと、画面の下まで使う', async (open) => {
+    const { page } = await open({ homeScreen: true, screen: { viewport: { width: 393, height: 793 }, insets: { top: 59, bottom: 34, left: 0, right: 0 } } });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    await dismissGoogleDialog(page);
+    const box = (selector) => page.locator(selector).evaluate((e) => e.getBoundingClientRect().toJSON());
+    assert.equal((await box('.app')).bottom, 793, '広がる前も、見えている範囲に収まる');
+    const before = await box('.map-card');
+    await page.mouse.move(200, 700);
+    await page.mouse.wheel(0, 300);
+    assert.equal(await page.evaluate(() => window.scrollY), 0, '画面ごとずれない');
+    await page.setViewportSize({ width: 393, height: 852 }); // iPhone が画面の下まで広げた
+    await eventually(async () => (await box('.app')).bottom === 852, '下まで広がる');
+    assert.equal((await box('.claude-bar')).bottom, 852 - 24);
+    assert.equal((await box('.map-card')).height, before.height + 59, '増えた分は地図に使う');
+    await page.waitForTimeout(300);
+    await shot(page, '27-home-screen');
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await eventually(async () => (await box('.sheet')).bottom === 852, '設定も下まで広がる');
   });
 
   scenario('アプリが終了しても行き先が残る', async (open) => {
@@ -413,7 +510,7 @@ export default function (t) {
   /* ---------- はじめて・画面の向き ---------- */
 
   scenario('はじめて開いたとき', async (open) => {
-    const { page, context } = await open({ settings: null, tokens: null });
+    const { page, context } = await open({ settings: null, tokens: null, locationAllowed: false });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByText('まずホーム画面に追加').waitFor();
     await shot(page, '13-first-run-safari');
@@ -423,6 +520,7 @@ export default function (t) {
     await shot(page, '14-settings');
     await page.evaluate(() => navigator.clipboard.writeText('  "AIza-test key"\n'));
     await page.locator('#set-google').getByRole('button', { name: '貼り付け' }).click();
+    await page.getByRole('button', { name: '現在地をオンにする' }).click();
     await page.locator('.me').waitFor({ state: 'attached' });
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('drive-deck.settings')).googleKey);
     assert.equal(saved, 'AIza-testkey');
