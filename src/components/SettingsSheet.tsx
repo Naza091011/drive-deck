@@ -61,7 +61,7 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
             }}
           />
           <p className="hint">
-            Googleのお試し用キーで、地図・検索・ルート計算がそれぞれ1日100回まで。超えると翌日まで止まります。毎日使うなら、Google側で請求先を登録すると同じキーのまま正式なキーになります（毎月の無料枠あり）。
+            地図・検索・ルート計算がそれぞれ1日100回まで使えます。超えても翌日まで止まるだけで、請求はされません。無料のまま使うため、Google側で請求先（カード）は登録しないでください。
           </p>
         </Section>
 
@@ -101,10 +101,10 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
 
         <Section id="claude" title="Claude" state={settings.anthropicKey ? 'この画面で回答' : 'アプリを開く'} ok>
           <p>
-            キーなしでも使えます。質問を選ぶとClaudeのアプリが開き、答えのリンクからナビを始められます（いまのClaudeの契約のまま）。
+            キーなしなら追加料金はかかりません。質問を選ぶとClaudeのアプリが開き、答えのリンクからナビを始められます。
           </p>
           <p>
-            APIキーを入れると、この画面の中で答えて、候補が地図に並び、1回押すだけでナビが始まります。APIの料金はClaudeの契約とは別にかかります。
+            APIキー（有料）を入れると、この画面の中で答えて、候補が地図に並び、1回押すだけでナビが始まります。Claudeの契約とは別に、使った分だけ料金がかかります。
           </p>
           <ol>
             <li>

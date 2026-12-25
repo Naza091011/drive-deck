@@ -18,14 +18,15 @@ Mac も App Store も使いません。Safari で開いてホーム画面に追�
 | つなぐもの | 必要なもの | 費用 |
 | --- | --- | --- |
 | Google マップ | [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key/)（個人の Google アカウントで作成） | 無料・カード登録なし |
-| Spotify | [開発者ページ](https://developer.spotify.com/dashboard)で作る Client ID。Redirect URI には設定画面に出るアドレスを登録 | Spotify Premium |
-| Claude（任意） | [Claude Console](https://platform.claude.com/settings/keys) の API キー | 使った分だけ。Claude の月額契約とは別 |
+| Spotify | [開発者ページ](https://developer.spotify.com/dashboard)で作る Client ID。Redirect URI には設定画面に出るアドレスを登録 | 追加料金なし（Spotify Premium に入っていることが条件） |
+| Claude（任意） | [Claude Console](https://platform.claude.com/settings/keys) の API キー | 入れなければ無料。入れると、Claude の月額契約とは別に使った分だけ |
 
 Claude のキーがなくても使えます。その場合は、質問と現在地を添えて Claude のアプリが開き、答えに付いたリンクからナビを始めます。
 
 ## 知っておくこと
 
-- **Google のキーはお試し用です。** 地図・検索・ルート計算がそれぞれ1日100回まで。超えると翌日まで止まります（請求はされません）。毎日使うなら、Google Cloud で請求先を登録すると同じキーのまま正式なキーになります。その場合も毎月の無料枠があり、地図の起動は1万回、ルート計算は5,000回、評価や営業時間つきの検索は1,000回までです。使いすぎが心配なら、Google Cloud の「割り当て」で1日の上限を決められます。
+- **無料のまま使うなら、Google Cloud で請求先（カード）を登録しないでください。** お試し用のキーは、地図・検索・ルート計算がそれぞれ1日100回まで。超えても翌日まで止まるだけで、請求はされません。Google はこのキーを動作確認用としています。
+- **回数の制限を外したくなったら**、請求先を登録すると同じキーのまま正式なキーになります。毎月の無料枠を超えた分は有料です。無料枠は、地図の起動は1万回、ルート計算は5,000回、評価や営業時間つきの検索は1,000回までです。使いすぎが心配なら、Google Cloud の「割り当て」で1日の上限を決められます。
 - **Spotify は半年ごとにつなぎ直しが必要です。** Spotify 側の決まりで、ログインの期限が6か月だからです。
 - **Claude に送るもの:** 質問、現在地、日時、選択中の行き先。Anthropic に最長30日保存されます。安全上の理由で答えられない質問は、別の Claude モデルが自動で引き継ぎます。Web 検索を使うと、1,000回あたり10ドルが加わります。
 - **キーは iPhone の中にだけ保存され**、それぞれのサービスに直接送られます。このリポジトリには入りません。同じ `github.io` の下に、信用できないページは置かないでください。
