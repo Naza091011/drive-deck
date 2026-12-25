@@ -9,6 +9,7 @@ import { ToastView } from './components/ToastView';
 import { useVisibleHeight, useWakeLock } from './lib/device';
 import { resumeGeo } from './lib/geo';
 import { startPlayer } from './lib/spotify';
+import { useTrip } from './lib/trip';
 
 type Overlay = { name: 'search' } | { name: 'location' } | { name: 'settings'; section: SettingsSection | null } | null;
 
@@ -20,6 +21,9 @@ export function App() {
 
   useEffect(startPlayer, []);
   useEffect(resumeGeo, []);
+
+  const { drivingSince } = useTrip();
+  useEffect(() => void (drivingSince && setAsking(false)), [drivingSince]); // 走り始めたら地図を大きくする
 
   const close = () => setOverlay(null);
   const settings = (section: SettingsSection | null = null) => setOverlay({ name: 'settings', section });

@@ -38,6 +38,7 @@ export function installGoogleFakes(places) {
   class Route {
     static async computeRoutes(request) {
       window.__googleCalls.routes.push(request);
+      if (window.__routesDown) throw new Error('電波が届かない');
       await new Promise((r) => setTimeout(r, 150));
       const to = request.destination;
       const hit = Object.values(places).find((p) => Math.abs(p.lat - to.lat) < 1e-6) ?? { minutes: 12, km: 4.2 };

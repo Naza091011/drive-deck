@@ -235,6 +235,17 @@ a {
   font-size: 14px;
 }
 
+.nav-button--again {
+  min-height: 48px;
+  border-radius: 24px;
+  background: rgb(0 0 0 / 0.78);
+  font-size: 16px;
+}
+
+.nav-button--again:active {
+  background: #232327;
+}
+
 .is-thinking circle {
   animation: twinkle 1.2s steps(3) infinite;
 }

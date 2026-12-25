@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { colorsFromPixels } from '../src/lib/artwork';
 import { formatClock, formatDistance, formatDuration, formatTrackTime } from '../src/lib/format';
-import { distanceM } from '../src/lib/geo';
+import { distanceM, shareLeft } from '../src/lib/geo';
 import { pickToday } from '../src/lib/google';
 import { mapsAppLink, mapsLink } from '../src/lib/nav';
 import { cleanKey } from '../src/lib/settings';
@@ -51,6 +51,22 @@ it('2点間の距離（東京駅〜横浜駅 約27km）', () => {
   const km = distanceM({ lat: 35.6812, lng: 139.7671 }, { lat: 35.4657, lng: 139.6224 }) / 1000;
   expect(km).toBeGreaterThan(26.5);
   expect(km).toBeLessThan(28);
+});
+
+it('道のりの残り', () => {
+  // 東へ1、北へ1の曲がった道（緯度35度あたり）
+  const path = [{ lat: 35, lng: 139 }, { lat: 35, lng: 139.01 }, { lat: 35.01, lng: 139.01 }];
+  const east = distanceM(path[0]!, path[1]!);
+  const north = distanceM(path[1]!, path[2]!);
+  const left = (lat: number, lng: number) => shareLeft(path, { lat, lng });
+  expect(left(35, 139)).toBe(1);
+  expect(left(35.01, 139.01)).toBeCloseTo(0, 6);
+  expect(left(35, 139.01)).toBeCloseTo(north / (east + north), 6);
+  expect(left(35.0002, 139.005)).toBeCloseTo((east / 2 + north) / (east + north), 3); // 道から20mずれていても
+  expect(left(34.99, 138.99)).toBe(1); // 出発点より手前
+  expect(shareLeft([], path[0]!)).toBe(0);
+  // 同じ道を往復するときは、先に通るほうとみなす
+  expect(shareLeft([path[0]!, path[1]!, path[0]!], { lat: 35, lng: 139.0025 })).toBeCloseTo(0.875, 3);
 });
 
 it('今日の営業時間は、並び順に頼らず曜日名で選ぶ', () => {

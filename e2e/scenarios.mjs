@@ -75,6 +75,64 @@ export default function (t) {
     await eventually(async () => (await page.locator(NAV).getAttribute('href')).startsWith('comgooglemaps://'), '次からはアプリを直接開く');
   });
 
+  scenario('ナビを始めて戻ると、この画面の地図が車を追う', async (open) => {
+    const { page, context } = await open({
+      init: () => {
+        const real = Date.now;
+        window.__later = 0;
+        Date.now = () => real() + window.__later;
+      },
+    });
+    await context.route('https://www.google.com/maps/**', (r) => r.fulfill({ body: 'maps' }));
+    await askFirstSuggestion(page);
+    await page.locator('.place').nth(2).waitFor();
+    const popup = context.waitForEvent('page');
+    await page.locator(`.place ${NAV}`).nth(1).click();
+    await (await popup).close();
+    await page.locator('.target strong', { hasText: '湘南平' }).waitFor(); // 選んでいなかった候補でも、その行き先になる
+    assert.equal(await page.locator('.claude').count(), 0, '地図を大きくする');
+    const following = page.locator('.round--on[aria-label="現在地に戻る"]');
+    await following.waitFor();
+    await page.getByRole('link', { name: /ナビ開始/ }).filter({ hasText: 'Googleマップの案内を開く' }).waitFor();
+    const nearCenter = async () => {
+      const [me, map] = await Promise.all(['.me', '.map-host'].map((s) => page.locator(s).boundingBox()));
+      return Math.hypot(me.x + me.width / 2 - map.x - map.width / 2, me.y + me.height / 2 - map.y - map.height / 2) < 12;
+    };
+    await eventually(nearCenter, '車が真ん中に来る');
+    const km = async () => Number(/([\d.]+)\s*km/.exec(await page.locator('.eta').innerText())[1]);
+    const arrival = () => page.locator('.eta b').first().innerText();
+    assert.equal(await km(), 27.4);
+    const [firstArrival, asked] = [await arrival(), (await googleCalls(page)).routes.length];
+
+    await context.setGeolocation({ latitude: 35.306, longitude: 139.483, accuracy: 8 }); // 道なりに進む
+    await eventually(async () => (await km()) < 24, '残りの距離が減る');
+    await eventually(nearCenter, '進んでも真ん中のまま');
+    assert.equal(await arrival(), firstArrival);
+    assert.equal((await googleCalls(page)).routes.length, asked, '問い合わせは増やさない');
+    await page.waitForTimeout(400);
+    await shot(page, '28-driving');
+
+    // 時間がたつと計算し直す。失敗しても、出ている道のりは消さない
+    await page.evaluate(() => { window.__later = 6 * 60_000; window.__routesDown = true; });
+    await context.setGeolocation({ latitude: 35.317, longitude: 139.43, accuracy: 8 });
+    await eventually(async () => (await googleCalls(page)).routes.length === asked + 1, '計算し直す');
+    await page.waitForTimeout(400);
+    assert.equal(await arrival(), firstArrival);
+    await page.evaluate(() => { window.__later = 8 * 60_000; window.__routesDown = false; });
+    await context.setGeolocation({ latitude: 35.319, longitude: 139.404, accuracy: 8 });
+    await eventually(async () => (await arrival()) !== firstArrival, '到着時刻が新しくなる');
+    await page.waitForTimeout(400);
+    await following.waitFor();
+    assert.ok(await nearCenter(), '計算し直しても全体表示に戻らない');
+
+    await page.reload(); // iPhone がこのアプリを終了させた
+    await following.waitFor();
+    await page.locator('.eta b', { hasText: /^\d\d:\d\d$/ }).first().waitFor();
+    await eventually(nearCenter, '開き直しても車を追う');
+    await page.getByRole('button', { name: '目的地を消す' }).click();
+    await page.getByText('地図をタップしてルート検索').waitFor();
+  });
+
   /**
    * iPhone の真似: 設定で許可するまで確認も出さずに断り、一度断ると開き直すまで二度と確認しない。
    * 設定が 'tap' なら、押した流れの中の要求だけを受け付ける。

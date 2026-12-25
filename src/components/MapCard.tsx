@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isInstalled, isIOS, useNow } from '../lib/device';
 import { formatClock, formatDistance, formatDuration } from '../lib/format';
-import { getGeo, lastKnownPosition, startGeo, useGeo, type GeoStatus, type LatLng } from '../lib/geo';
+import { getGeo, lastKnownPosition, shareLeft, startGeo, useGeo, type GeoStatus, type LatLng } from '../lib/geo';
 import { loadMaps, lookupPlace, MAP_STYLES, mapsStatus } from '../lib/google';
 import { addHtmlMarker, type HtmlMarker } from '../lib/marker';
 import { useSettings } from '../lib/settings';
@@ -83,7 +83,7 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
   const status = useStore(mapsStatus);
   const { status: geoStatus, fix } = useGeo();
   const located = geoStatus !== 'off' && geoStatus !== 'denied';
-  const { selected, candidates } = useTrip();
+  const { selected, candidates, drivingSince } = useTrip();
   const [follow, setFollow] = useState(true);
 
   const { host, map } = useMap(
@@ -138,6 +138,7 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
 
   /* ルートの線 */
   const path = selected?.route?.path;
+  const hasPath = !!path?.length;
   useEffect(() => {
     if (!map || !path?.length) return;
     const casing = new google.maps.Polyline({ map, path, clickable: false, strokeColor: '#000', strokeWeight: 10, strokeOpacity: 0.85, zIndex: 1 });
@@ -148,10 +149,10 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
     };
   }, [map, path]);
 
-  /* 見える範囲を合わせる。候補が出た直後は全体を、選んだ後はその道のりを映す。 */
+  /* 見える範囲を合わせる。候補が出た直後は全体を、選んだ後はその道のりを映す。走り始めたら車を追う。 */
   const shownPins = useRef('');
   useEffect(() => {
-    if (!map || !selected) return;
+    if (!map || !selected || drivingSince) return;
     const overview = compact && pins.length > 1 && shownPins.current !== pinKey;
     const timer = setTimeout(() => {
       const bounds = new google.maps.LatLngBounds();
@@ -167,8 +168,8 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
       if (overview && path) shownPins.current = pinKey;
     }, 80); // 地図の大きさが変わり終わるのを待つ
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 行き先・道のり・表示の大きさが変わったときだけ
-  }, [map, selectedId, pinKey, path, compact]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 行き先や表示の大きさが変わったときだけ。同じ道のりの計算し直しでは動かさない
+  }, [map, selectedId, pinKey, hasPath, compact]);
 
   const recenter = () => {
     setFollow(true);
@@ -177,6 +178,9 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
       map.panTo(fix);
     }
   };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- ナビを始めた瞬間だけ
+  useEffect(() => void (drivingSince && recenter()), [drivingSince]);
 
   const locate = () => {
     if (geoStatus === 'denied') onLocationHelp();
@@ -247,7 +251,7 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
             >
               <LocateIcon />
             </button>
-            {selected && <NavButton target={selected} />}
+            {selected && <NavButton target={selected} again={drivingSince !== null} />}
           </footer>
         </>
       )}
@@ -256,18 +260,22 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
 }
 
 function Eta() {
-  const { selected } = useTrip();
+  const { selected, drivingSince } = useTrip();
+  const { fix } = useGeo();
   const route = selected?.route;
   const now = useNow(15_000, !!route);
   if (selected && route === null) return <p className="eta eta--note">到着時刻は計算できませんでした</p>;
-  const [distance, unit] = route ? formatDistance(route.distanceM).split(' ') : ['-.-', 'km'];
+  // 出発前は「いま出たら」の時刻。走り始めたら、最後に計算した到着時刻に向けて減らしていく。
+  const left = route && fix && drivingSince ? shareLeft(route.path, fix) : 1;
+  const arrival = route ? (drivingSince ? route.at : now) + route.durationMs : 0;
+  const [distance, unit] = route ? formatDistance(route.distanceM * left).split(' ') : ['-.-', 'km'];
   return (
     <p className="eta">
-      <b>{route ? formatClock(new Date(now + route.durationMs)) : '--:--'}</b>
+      <b>{route ? formatClock(new Date(arrival)) : '--:--'}</b>
       <span>到着</span>
       <b>{distance}</b>
       <span>{unit}</span>
-      {route && <em>{formatDuration(route.durationMs)}</em>}
+      {route && <em>{formatDuration(arrival - now)}</em>}
     </p>
   );
 }

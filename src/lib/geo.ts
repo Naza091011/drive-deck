@@ -112,6 +112,24 @@ function watch(atLaunch: boolean, onDenied?: () => void): void {
 const EARTH_M = 6_371_000;
 const rad = (deg: number) => (deg * Math.PI) / 180;
 
+/** 道のりがあとどれだけ残っているか（1 = 出発点、0 = 到着）。いちばん近い所まで進んだとみなす。 */
+export function shareLeft(path: LatLng[], at: LatLng): number {
+  const shrink = Math.cos(rad(at.lat)); // 経度1度は、緯度が高いほど短い
+  let passed = 0;
+  let nearest = { away: Infinity, passed: 0 };
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1]!, path[i]!];
+    const [dx, dy] = [(b.lng - a.lng) * shrink, b.lat - a.lat];
+    const [px, py] = [(at.lng - a.lng) * shrink, at.lat - a.lat];
+    const along = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+    const away = Math.hypot(px - along * dx, py - along * dy);
+    const length = distanceM(a, b);
+    if (away < nearest.away) nearest = { away, passed: passed + along * length };
+    passed += length;
+  }
+  return passed > 0 ? 1 - nearest.passed / passed : 0;
+}
+
 /** 2点間の直線距離（m）。 */
 export function distanceM(a: LatLng, b: LatLng): number {
   const dLat = rad(b.lat - a.lat);
