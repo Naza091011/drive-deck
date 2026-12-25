@@ -235,10 +235,12 @@ export default function (t) {
     await eventually(async () => (await box('.app')).bottom === 852, '下まで広がる');
     assert.equal((await box('.claude-bar')).bottom, 852 - 24);
     assert.equal((await box('.map-card')).height, before.height + 59, '増えた分は地図に使う');
+    assert.equal((await box('.map-card')).top, 97, 'iPhone が上端に重ねるぼかし（96まで）の下から始まる');
     await page.waitForTimeout(300);
     await shot(page, '27-home-screen');
     await page.getByRole('button', { name: '設定', exact: true }).click();
     await eventually(async () => (await box('.sheet')).bottom === 852, '設定も下まで広がる');
+    assert.ok((await box('.sheet-head')).top >= 96, '設定の見出しもぼかしに隠れない');
   });
 
   scenario('アプリが終了しても行き先が残る', async (open) => {

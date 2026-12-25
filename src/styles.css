@@ -60,6 +60,16 @@ body {
   body {
     position: static;
   }
+
+  /*
+   * iOS 26 からは、ホーム画面のアプリの上端に iPhone がぼかしを重ねる。時計の帯の下まで約37px続き、
+   * ページからは消せないので、その下から始める。scroll() は iOS 26 で入った機能で、見分けるために使っている。
+   */
+  @supports (animation-timeline: scroll()) {
+    :root {
+      --safe-t: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px) * 10, 38px));
+    }
+  }
 }
 
 h1,
