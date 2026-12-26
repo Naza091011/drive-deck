@@ -31,7 +31,7 @@ export interface Step {
   /** 出発点からの道のり（m） */
   at: number;
   where: LatLng;
-  /** この先しばらく高速道路か（案内板を緑にする） */
+  /** この先しばらく高速道路か（ズームや距離の決め方を変える） */
   highway: boolean;
   /** 突き当たりか */
   deadEnd?: boolean;

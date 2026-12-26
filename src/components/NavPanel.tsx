@@ -65,8 +65,12 @@ function Preview({ destination, onSearch, driving }: { destination: Destination;
   return (
     <header className="nav nav--preview">
       <div className="preview-head">
-        <button type="button" className="preview-name" onClick={onSearch}>
-          <small>目的地</small>
+        <button
+          type="button"
+          className={destination.name.length > 14 ? 'preview-name preview-name--long' : 'preview-name'}
+          onClick={onSearch}
+          aria-label={`目的地 ${destination.name}`}
+        >
           <strong>{destination.name}</strong>
         </button>
         <button type="button" className="nav-gear" onClick={clearTrip} aria-label="目的地を消す">
@@ -153,12 +157,12 @@ function Guidance({ drive, destination, compact }: { drive: Drive; destination: 
     );
   }
 
-  const { step, distance, phrase, near, then } = cue;
+  const { step, distance, phrase, then } = cue;
   // まだ道の上にいないうちは、曲がる向きを大きく出さない
   if (!track.joined) {
     return (
       <Banner>
-        <p className="cue-message">青い線の道に出てください</p>
+        <p className="cue-message">赤い線の道に出てください</p>
         {!compact && (
           <p className="cue-then">
             そのあと
@@ -173,7 +177,7 @@ function Guidance({ drive, destination, compact }: { drive: Drive; destination: 
   const [value, unit] = roundDistance(distance);
   const showLanes = !compact && step.lanes && distance < (step.highway ? 1_500 : 500);
   return (
-    <header className={['nav nav--cue', step.highway && 'nav--highway', near && 'nav--near', compact && 'nav--compact'].filter(Boolean).join(' ')}>
+    <header className={compact ? 'nav nav--cue nav--compact' : 'nav nav--cue'}>
       <div className="cue" aria-live="polite">
         <TurnIcon step={step} className="cue-icon" />
         <p className="cue-distance">

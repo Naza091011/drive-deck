@@ -99,6 +99,12 @@ const LIBRARY = {
   liked: Array.from({ length: 70 }, (_, i) => song(200 + i, `好きな曲 ${i + 1}`)),
 };
 
+/** 再生の指示で選ばれた曲。指示がなければ（止めていた曲の続き） undefined。 */
+const chosen = ({ context_uri = '', uris, offset } = {}) =>
+  uris
+    ? [...Object.values(LIBRARY.songs).flat(), ...LIBRARY.liked].find((s) => s?.uri === uris[0])
+    : LIBRARY.songs[context_uri.split(':')[2]]?.[offset?.position ?? 0];
+
 const cover = (hue) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="hsl(${hue} 45% 55%)"/><circle cx="105" cy="120" r="70" fill="hsl(${hue + 25} 60% 80%)"/><path d="M0 230 L120 150 L200 210 L300 120 V300 H0Z" fill="hsl(${hue - 20} 40% 25%)"/></svg>`;
 
@@ -167,7 +173,7 @@ export function createSpotifyFake(preset = {}) {
           progress_ms: Math.min(position(), t.duration),
           currently_playing_type: 'track',
           device: { name: 'iPhone' },
-          item: {
+          item: state.song ? { ...state.song, duration_ms: t.duration } : {
             id: t.id,
             name: t.name,
             type: 'track',
@@ -185,10 +191,11 @@ export function createSpotifyFake(preset = {}) {
       state.progress = position();
       state.at = Date.now();
       if (path === '/pause') state.playing = false;
-      if (path === '/play') state.playing = true;
+      if (path === '/play') Object.assign(state, { playing: true, song: chosen(request.postDataJSON() ?? {}) ?? state.song });
       if (path === '/') Object.assign(state, { active: true, playing: true });
       if (path === '/seek') state.progress = 0;
       if (path === '/next' || path === '/previous') {
+        state.song = undefined;
         state.index = (state.index + (path === '/next' ? 1 : TRACKS.length - 1)) % TRACKS.length;
         state.progress = 0;
       }

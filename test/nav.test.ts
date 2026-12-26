@@ -57,7 +57,6 @@ describe('道案内（鎌倉 → 木更津）', () => {
     const { guide } = trip;
     const entrance = nextCue(guide, 6_120)!;
     expect(plain(entrance.phrase)).toBe('左の入口から高速へ');
-    expect(entrance.near).toBe(true);
     expect(entrance.step).toMatchObject({ kind: 'enter', sign: '朝比奈IC', road: '横浜横須賀道路', ref: 'E16', highway: true });
     const junction = nextCue(guide, 6_700)!;
     expect(junction.step).toMatchObject({ kind: 'junction', sign: '釜利谷JCT', exit: '4-1' });

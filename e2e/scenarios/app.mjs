@@ -1,3 +1,5 @@
+import { ROUTES } from '../fakes.mjs';
+
 /** 位置情報・設定・画面の大きさなど、アプリ全体 */
 export default function ({ assert, eventually, scenario, shot, GOOGLE, OSM, LANDSCAPE, SMALL }) {
   const askFirstSuggestion = async (page) => {
@@ -107,15 +109,56 @@ export default function ({ assert, eventually, scenario, shot, GOOGLE, OSM, LAND
     assert.ok((await box('.deck-buttons')).bottom <= 852 - 24, '下端の線にボタンが重ならない');
     assert.equal((await box('.map-card')).height, before.height + 59, '増えた分は地図に使う');
     assert.equal((await box('.nav')).top, 0, '時計の後ろも色を塗る');
-    assert.ok((await box('.search-pill')).top >= 97, 'iPhone が上端に重ねるぼかし（96まで）の下から始まる');
+    const pill = await box('.search-pill');
+    assert.ok(pill.top >= 59 && pill.top <= 76, `時計のすぐ下から始まる（${pill.top}px）`);
+    assert.ok((await box('.search-pill span')).top >= 83, 'iPhone が上端に重ねるぼかし（95pxまで、下ほど弱い）に、文字は隠れない');
     await page.waitForTimeout(1200);
     await shot(page, '42-home-screen');
     await page.getByRole('button', { name: 'プレイリスト', exact: true }).click();
-    assert.ok((await box('.map-card')).top >= 97, 'ほかの画面を開いても、地図がぼかしに隠れない');
+    assert.ok((await box('.map-card')).top >= 59, 'ほかの画面を開いても、時計の後ろに地図が来ない');
     await page.getByRole('button', { name: '閉じる' }).click();
     await page.getByRole('button', { name: '設定', exact: true }).click();
     await eventually(async () => (await box('.sheet')).bottom === 852, '設定も下まで広がる');
-    assert.ok((await box('.sheet-head h1')).top >= 97, '設定の見出しもぼかしに隠れない');
+    assert.ok((await box('.sheet-head h1')).top >= 83, '設定の見出しもぼかしに隠れない');
+  });
+
+  scenario('新しく追加したアイコンから開くと、時計のすぐ下から始まり、時計の後ろは黒く塗られる', async (open) => {
+    // 時計は画面の外にある。それでも 100vh は、時計の分（59px）だけ長い。
+    const { umihotaru } = ROUTES;
+    const storage = { 'drive-deck.trip': { at: Date.now(), engine: 'osm', trip: { candidates: [], drivingSince: null, selected: { name: umihotaru.name, lat: umihotaru.lat, lng: umihotaru.lng } } } };
+    const { page, move } = await open({ homeScreen: true, storage, gps: umihotaru.at(0, { speed: 0 }), screen: { viewport: { width: 393, height: 793 }, insets: { top: 0, bottom: 34, left: 0, right: 0 } } });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    const box = (selector) => page.locator(selector).first().evaluate((e) => e.getBoundingClientRect().toJSON());
+    assert.equal((await box('body')).height, 793, '画面より長くならない');
+    assert.equal((await box('.deck')).bottom, 793);
+    /** WebKit は、上端の中央（4px下）にある張り付いた部品が、幅の9割以上・高さ10px超・単色なら、ぼかしの代わりにその色で塗る。 */
+    const band = () =>
+      page.evaluate(() => {
+        let e = document.elementFromPoint(innerWidth / 2, 4);
+        while (e && !['fixed', 'sticky'].includes(getComputedStyle(e).position)) e = e.parentElement;
+        if (!e) return 'なし';
+        const { width, height } = e.getBoundingClientRect();
+        return width >= innerWidth * 0.9 && height > 10 && height < innerHeight / 2 ? getComputedStyle(e).backgroundColor : `${e.className} ${width}x${height}`;
+      });
+    const black = async (when) => eventually(async () => (await band()) === 'rgb(0, 0, 0)', `${when}も、上端が黒い帯になる（${await band()}）`);
+    await black('出発する前');
+    await page.getByRole('button', { name: 'プレイリスト', exact: true }).click();
+    await page.locator('.music').waitFor();
+    await black('音楽を開いたとき');
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '目的地を消す' }).click();
+    assert.ok((await box('.search-pill')).top <= 12);
+    await black('最初の画面');
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await black('設定');
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '行き先を検索' }).click();
+    await black('検索');
+    await page.evaluate((s) => localStorage.setItem('drive-deck.trip', JSON.stringify({ ...s, trip: { ...s.trip, drivingSince: Date.now() } })), storage['drive-deck.trip']);
+    await page.reload();
+    await move(umihotaru.at(100, { speed: 10 }));
+    await page.locator('.cue').waitFor();
+    await black('案内しているとき');
   });
 
   scenario('圏外でも起動し、電波が戻ると地図が出る', async (open) => {

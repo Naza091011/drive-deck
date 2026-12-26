@@ -287,13 +287,14 @@ function SongRow({ song, onPlay }: { song: Song; onPlay(): void }) {
   const { playback } = useStore(player);
   const playing = playback?.track?.uri === song.uri;
   return (
-    <li className={playing ? 'row row--playing' : 'row'}>
-      <button type="button" className="row-main" onClick={onPlay} aria-label={`${song.title}を再生`}>
+    <li className="row">
+      <button type="button" className="row-main" onClick={onPlay} aria-label={`${song.title}を再生`} aria-current={playing || undefined}>
         {song.artUrl && <img className="art art--small" src={song.artUrl} alt="" loading="lazy" />}
         <span className="row-text">
           <strong>{song.title}</strong>
           <span>{song.artist}</span>
         </span>
+        {playing && <em className="row-now">再生中</em>}
       </button>
     </li>
   );

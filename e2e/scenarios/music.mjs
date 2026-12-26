@@ -2,7 +2,7 @@
 export default function ({ assert, eventually, scenario, shot, OSM, TOKENS, LANDSCAPE }) {
   const plays = (spotify) => spotify.state.bodies.filter((b) => b.path === '/play');
   const openMusic = async (page, name = 'プレイリスト') => {
-    await page.getByText('Night Drive').waitFor();
+    await page.locator('.deck').getByRole('button', { name: '一時停止' }).waitFor(); // 曲が流れている
     await page.locator('.deck-buttons').getByRole('button', { name }).click();
     await page.getByRole('region', { name: '音楽' }).waitFor();
   };
@@ -50,17 +50,25 @@ export default function ({ assert, eventually, scenario, shot, OSM, TOKENS, LAND
 
     await openMusic(page);
     await page.getByRole('button', { name: 'ドライブの曲を見る' }).click();
-    await page.getByRole('button', { name: '曲 1を再生', exact: true }).waitFor();
+    await page.getByRole('button', { name: '曲 1を再生', exact: true }).click();
+    await page.locator('.deck').getByText('曲 1', { exact: true }).waitFor();
+    await openMusic(page);
+    await page.getByRole('button', { name: 'ドライブの曲を見る' }).click();
+    await page.getByText('再生中').waitFor();
+    assert.match(await page.locator('.row', { hasText: '再生中' }).innerText(), /^曲 1\n/, '流れている曲に印が付く');
+    assert.equal(await page.getByText('再生中').count(), 1);
+    await page.waitForTimeout(400);
+    await shot(page, '11-playing');
     await page.getByRole('button', { name: 'シャッフル' }).click();
     await eventually(() => spotify.state.bodies.some((b) => b.path === '/shuffle' && b.query.state === 'true'), 'シャッフルにする');
-    assert.equal(plays(spotify)[2].body.context_uri, 'spotify:playlist:drive');
+    assert.equal(plays(spotify)[3].body.context_uri, 'spotify:playlist:drive');
 
     await openMusic(page);
     await page.getByRole('button', { name: 'Spotifyが作ったリストの曲を見る' }).click();
     await page.getByText('この曲の一覧は、Spotifyの決まりで表示できません').waitFor();
     await page.getByRole('button', { name: '再生', exact: true }).first().click();
-    await eventually(() => plays(spotify).length === 4, '一覧が見られなくても再生はできる');
-    assert.deepEqual(plays(spotify)[3].body, { context_uri: 'spotify:playlist:hidden' });
+    await eventually(() => plays(spotify).length === 5, '一覧が見られなくても再生はできる');
+    assert.deepEqual(plays(spotify)[4].body, { context_uri: 'spotify:playlist:hidden' });
   });
 
   scenario('音楽: 曲を検索して流す', async (open) => {
@@ -114,7 +122,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, TOKENS, LAND
       await page.getByRole('button', { name: 'ドライブを再生' }).click();
     };
     await choose();
-    await page.getByText('Night Drive').waitFor();
+    await page.locator('.deck').getByText('曲 1', { exact: true }).waitFor();
     assert.equal(plays(spotify).at(-1).query.device_id, 'phone');
     assert.deepEqual(plays(spotify).at(-1).body, { context_uri: 'spotify:playlist:drive' });
     Object.assign(spotify.state, { active: false, device: false });

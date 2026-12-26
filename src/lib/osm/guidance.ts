@@ -1,4 +1,4 @@
-import { inside, isLeft, isRight, type Guide, type Light, type Step, type Turn } from './route';
+import { isLeft, isRight, type Guide, type Light, type Step, type Turn } from './route';
 
 /** 文の部品。strong は大きく出す数字。 */
 export type Phrase = (string | { strong: string })[];
@@ -12,8 +12,6 @@ export interface Cue {
   /** 曲がる所に信号があるか */
   atLight: boolean;
   phrase: Phrase;
-  /** もうすぐなので目立たせる */
-  near: boolean;
   /** すぐ続けて次があるとき、その案内 */
   then: { step: Step; phrase: Phrase } | null;
 }
@@ -119,7 +117,6 @@ export function nextCue(guide: Guide, progress: number): Cue | null {
     distance,
     ...counted,
     phrase: phrase(step, counted.lights, counted.atLight),
-    near: distance < (inside(guide.highways, progress) ? 350 : 90),
     then,
   };
 }

@@ -7,7 +7,7 @@ import type { Theme } from '../theme';
 
 /**
  * 地図の見た目。タイルは OpenFreeMap（無料・キーなし）。
- * 色分けは日本の道路地図に合わせる: 高速 = 緑、国道 = 橙、県道 = 黄、そのほか = 白。
+ * 白と黒が基調。大きな道ほど太く、昼は濃く、夜は明るくする。色を付けるのは、進む道と高速の標識だけ。
  */
 export const TILES = 'https://tiles.openfreemap.org/planet';
 
@@ -17,59 +17,54 @@ export const CREDIT = [
   { label: '© OpenMapTiles', href: 'https://www.openmaptiles.org/' },
 ];
 
+/** 進む道の色。styles.css の --way と同じにする。 */
+export const WAY = { day: '#e3121f', night: '#ff3b40' };
+
 const DAY = {
-  land: '#f4f2ec',
-  built: '#ece9e2',
-  wood: '#d3e6c4',
-  grass: '#dcecce',
-  sand: '#f3e8c8',
-  water: '#a9d3f1',
-  building: '#dfdbd2',
+  land: '#f1f1f1',
+  built: '#ebebeb',
+  wood: '#dedede',
+  grass: '#e5e5e5',
+  sand: '#eaeaea',
+  water: '#c3c7ca',
+  building: '#dddddd',
   minor: '#ffffff',
-  minorEdge: '#cdc8bd',
-  local: '#fff2ac',
-  localEdge: '#cdb557',
-  national: '#ffcf70',
-  nationalEdge: '#cf8f22',
-  highway: '#4fb07a',
-  highwayEdge: '#1f7747',
-  rail: '#8b8f98',
-  text: '#23272e',
-  dim: '#555b66',
+  minorEdge: '#c6c6c6',
+  local: '#ffffff',
+  localEdge: '#8c8c8c',
+  national: '#c2c2c2',
+  nationalEdge: '#6a6a6a',
+  highway: '#7b7b7b',
+  highwayEdge: '#303030',
+  rail: '#8f8f8f',
+  text: '#111111',
+  dim: '#4a4a4a',
   halo: '#ffffff',
-  waterText: '#2a6a9c',
-  route: '#1668ff',
-  routeEdge: '#ffffff',
-  arrow: '#ffffff',
-  arrowEdge: '#0a3a96',
+  waterText: '#4a4a4a',
 };
 
-/** 夜は黒ではなく紺にして、道がはっきり見えるようにする。 */
+/** 夜は、道がはっきり見えるように、地面を真っ黒にはしない。 */
 const NIGHT: typeof DAY = {
-  land: '#2a3543',
-  built: '#2f3b4a',
-  wood: '#2a4439',
-  grass: '#2e4a3d',
-  sand: '#403c30',
-  water: '#143a5c',
-  building: '#374455',
-  minor: '#78879b',
-  minorEdge: '#1e2733',
-  local: '#a89a55',
-  localEdge: '#22231a',
-  national: '#c48a3c',
-  nationalEdge: '#2a2013',
-  highway: '#3fa06e',
-  highwayEdge: '#11291c',
-  rail: '#8a94a3',
+  land: '#1c1c1c',
+  built: '#212121',
+  wood: '#2b2b2b',
+  grass: '#272727',
+  sand: '#2a2a2a',
+  water: '#050505',
+  building: '#2c2c2c',
+  minor: '#666666',
+  minorEdge: '#0f0f0f',
+  local: '#868686',
+  localEdge: '#0f0f0f',
+  national: '#a3a3a3',
+  nationalEdge: '#0f0f0f',
+  highway: '#b4b4b4',
+  highwayEdge: '#0f0f0f',
+  rail: '#5e5e5e',
   text: '#ffffff',
-  dim: '#d3dae4',
-  halo: '#1b2430',
-  waterText: '#9cc9ec',
-  route: '#4595ff',
-  routeEdge: '#ffffff',
-  arrow: '#ffffff',
-  arrowEdge: '#08224d',
+  dim: '#d4d4d4',
+  halo: '#0f0f0f',
+  waterText: '#a8a8a8',
 };
 
 const kind: Expression = ['get', 'class'];
@@ -101,32 +96,32 @@ function width(edge: number): Expression {
 
 const NAME: Expression = ['coalesce', ['get', 'name:ja'], ['get', 'name:nonlatin'], ['get', 'name'], ''];
 
-/** 目的地になる施設と、道の目印。値は [記号, 色, 見えはじめるズーム]。 */
-export const POI: Record<string, [mark: string, color: string, zoom: number]> = {
-  convenience: ['コ', '#0a7d4b', 15],
-  fuel: ['油', '#c8102e', 14.5],
-  parking: ['P', '#1f5fbf', 15.5],
-  toilets: ['WC', '#4a5160', 15.5],
-  supermarket: ['ス', '#0a7d4b', 15],
-  restaurant: ['食', '#b45309', 16],
-  fast_food: ['食', '#b45309', 16],
-  cafe: ['茶', '#8a5a2b', 16],
-  lodging: ['宿', '#6b46a8', 15.5],
-  hospital: ['病', '#c8102e', 14.5],
-  police: ['交', '#33415c', 15.5],
-  post: ['〒', '#c8102e', 16],
-  school: ['文', '#5b6472', 15.5],
-  shrine: ['神', '#9a3412', 15],
-  temple: ['寺', '#7c4a1e', 15],
-  attraction: ['名', '#0f766e', 14],
-  museum: ['博', '#0f766e', 14.5],
-  castle: ['城', '#0f766e', 13.5],
-  park: ['園', '#2f7d32', 15],
-  bath: ['湯', '#c2410c', 14.5],
-  viewpoint: ['展', '#0f766e', 14],
-  services: ['休', '#1f5fbf', 12],
-  station: ['駅', '#3b4454', 13],
-  harbor: ['港', '#1f5fbf', 14],
+/** 目的地になる施設と、道の目印。値は [記号, 見えはじめるズーム]。 */
+export const POI: Record<string, [mark: string, zoom: number]> = {
+  convenience: ['コ', 15],
+  fuel: ['油', 14.5],
+  parking: ['P', 15.5],
+  toilets: ['WC', 15.5],
+  supermarket: ['ス', 15],
+  restaurant: ['食', 16],
+  fast_food: ['食', 16],
+  cafe: ['茶', 16],
+  lodging: ['宿', 15.5],
+  hospital: ['病', 14.5],
+  police: ['交', 15.5],
+  post: ['〒', 16],
+  school: ['文', 15.5],
+  shrine: ['神', 15],
+  temple: ['寺', 15],
+  attraction: ['名', 14],
+  museum: ['博', 14.5],
+  castle: ['城', 13.5],
+  park: ['園', 15],
+  bath: ['湯', 14.5],
+  viewpoint: ['展', 14],
+  services: ['休', 12],
+  station: ['駅', 13],
+  harbor: ['港', 14],
 };
 
 /** タイルの分類を、上の種類にまとめる。 */
@@ -168,7 +163,7 @@ export const poiFilter = (driving: boolean): Expression =>
     'any',
     ...Object.entries(POI)
       .filter(([name]) => !driving || LANDMARKS.includes(name))
-      .map(([name, [, , zoom]]) => ['all', ['==', poiKind, name], ['>=', ['zoom'], zoom]]),
+      .map(([name, [, zoom]]) => ['all', ['==', poiKind, name], ['>=', ['zoom'], zoom]]),
   ] as unknown as Expression;
 
 export function mapStyle(theme: Theme): StyleSpecification {
@@ -241,7 +236,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
     layout: {
       'symbol-placement': 'line',
       'symbol-spacing': 260,
-      'icon-image': ['concat', `${id}-`, ref],
+      'icon-image': ['concat', `${theme}-${id}-`, ref],
       'icon-rotation-alignment': 'viewport',
       'icon-pitch-alignment': 'viewport',
       'icon-padding': 12,
@@ -344,7 +339,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
           type: 'line',
           source,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': c.routeEdge, 'line-width': routeWidth(5) },
+          paint: { 'line-color': '#ffffff', 'line-width': routeWidth(5) },
         }),
       ),
       ...(['route-far', 'route-near'] as const).map(
@@ -353,24 +348,16 @@ export function mapStyle(theme: Theme): StyleSpecification {
           type: 'line',
           source,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': c.route, 'line-width': routeWidth(0) },
+          paint: { 'line-color': WAY[theme], 'line-width': routeWidth(0) },
         }),
       ),
-      {
-        id: 'turn-edge',
-        type: 'line',
-        source: 'turn',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': c.arrowEdge, 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 5, 18, 17] },
-      },
       {
         id: 'turn-line',
         type: 'line',
         source: 'turn',
         filter: ['==', ['geometry-type'], 'LineString'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': c.arrow, 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 3, 18, 11] },
+        paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 3, 18, 11] },
       },
       {
         id: 'turn-head',
@@ -378,7 +365,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
         source: 'turn',
         filter: ['==', ['geometry-type'], 'Point'],
         layout: {
-          'icon-image': `arrowhead-${theme}`,
+          'icon-image': `${theme}-arrowhead`,
           'icon-size': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 0.45, 18, 1.4],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
@@ -433,7 +420,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
         minzoom: 12,
         filter: poiFilter(false),
         layout: {
-          'icon-image': ['concat', 'poi-', poiKind],
+          'icon-image': ['concat', `${theme}-poi-`, poiKind],
           'text-field': NAME,
           'text-font': regular,
           'text-size': 11.5,
@@ -462,7 +449,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
         minzoom: 12,
         filter: ['all', isClass('motorway', 'trunk'), ['==', ['get', 'subclass'], 'junction'], ['!=', NAME, '']],
         layout: {
-          'icon-image': 'plate',
+          'icon-image': `${theme}-plate`,
           'icon-text-fit': 'both',
           'icon-text-fit-padding': [2, 5, 2, 5],
           'text-field': NAME,
@@ -479,7 +466,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
         source: 'lights',
         minzoom: 12.5,
         layout: {
-          'icon-image': ['concat', 'light-', ['to-string', ['get', 'n']], ['case', ['get', 'turn'], '-turn', '']],
+          'icon-image': ['concat', `${theme}-`, ['case', ['get', 'turn'], 'turn-', 'light-'], ['to-string', ['get', 'n']]],
           'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.7, 16, 1],
           'icon-anchor': 'bottom',
           'icon-allow-overlap': true,

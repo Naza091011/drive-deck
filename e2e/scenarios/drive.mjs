@@ -73,7 +73,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     assert.match(await page.locator('.cue-detail').innerText(), /朝比奈IC[\s\S]*E16[\s\S]*横浜横須賀道路/);
     await ride(umihotaru, 6200, 7600, { speed: 22 });
     await says(page, '分岐を左へ');
-    assert.ok(await page.locator('.nav--highway').isVisible(), '高速では緑の案内にする');
+    assert.equal(await page.locator('.plate--highway').first().evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(0, 117, 58)', '高速の名前は、標識と同じ緑の板にする');
     assert.match(await page.locator('.cue-detail').innerText(), /釜利谷JCT/);
     assert.equal(await page.locator('.eta-time').innerText(), '40分');
 
@@ -135,7 +135,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
 
   scenario('案内: 道に出る前と、着いたとき', async (open) => {
     const { page, move, ride } = await open(driving({ gps: { ...umihotaru.at(0, { left: 70, speed: 0 }), heading: null } }));
-    await page.getByText('青い線の道に出てください').waitFor();
+    await page.getByText('赤い線の道に出てください').waitFor();
     await eventually(async () => /そのあと\s*次の信号を左/.test(await page.locator('.cue-then').innerText()), '次の案内も小さく出す');
     assert.equal(await page.locator('.cue-icon').count(), 0, 'まだ曲がる向きを大きく出さない');
     /** 車が、地図の上から何割の所にいるか */
@@ -143,7 +143,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
       const [me, box] = await Promise.all(['.me', '.map-card'].map((s) => page.locator(s).boundingBox()));
       return (me.y + me.height / 2 - box.y) / box.height;
     };
-    await eventually(async () => (await carAt()) > 0.2 && (await carAt()) < 0.5, '車の南にある青い線も見える');
+    await eventually(async () => (await carAt()) > 0.2 && (await carAt()) < 0.5, '車の南にある赤い線も見える');
     await move(umihotaru.at(20, { speed: 5 }));
     await says(page, '次の信号を左');
     await eventually(async () => (await carAt()) > 0.65, '走り出したら、先の道を広く見せる');
@@ -239,7 +239,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     const color = () => page.locator('.deck').evaluate((e) => getComputedStyle(e).backgroundColor);
     await says(page, '次の信号を左');
     assert.equal(await theme(), 'night');
-    assert.equal(await color(), 'rgb(31, 41, 55)');
+    assert.equal(await color(), 'rgb(0, 0, 0)');
     await page.locator('.me').waitFor({ state: 'attached' });
     await page.waitForTimeout(1500);
     await shot(page, '09-night');

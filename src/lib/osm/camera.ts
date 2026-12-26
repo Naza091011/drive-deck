@@ -152,7 +152,7 @@ export class CarView {
     const { clientWidth: width, clientHeight: height } = this.#map.getContainer();
     const way = drive.track.joined || !this.#line ? null : nearest(this.#line, point, 0, 1_000);
     if (way && this.#line) {
-      // まだ道に出ていない間は、車といちばん近い青い線が両方見えるように、真上から映す
+      // まだ道に出ていない間は、車といちばん近い赤い線が両方見えるように、真上から映す
       const to = pointAt(this.#line, way.at);
       const zoom = zoomAt((Math.max(way.away, 60) * 2.2) / (Math.min(width, height) * 0.8), point.lat);
       return {

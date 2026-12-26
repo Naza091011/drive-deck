@@ -37,34 +37,33 @@ export function loadMaps(): Promise<void> {
   return loading;
 }
 
-/** 夜の地図 */
+/** 夜の地図。もうひとつの地図（osm/style.ts）の夜の色に合わせる。 */
 const NIGHT_STYLES: google.maps.MapTypeStyle[] = [
-  { elementType: 'geometry', stylers: [{ color: '#0c0c0e' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#a3a3a8' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#0c0c0e' }] },
+  { elementType: 'geometry', stylers: [{ color: '#1c1c1c' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#d4d4d4' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#0f0f0f' }] },
   { elementType: 'labels.icon', stylers: [{ saturation: -100 }, { lightness: -20 }] },
-  { featureType: 'administrative', elementType: 'geometry', stylers: [{ color: '#2b2b30' }] },
-  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#e6e6ea' }] },
-  { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#111114' }] },
-  { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#0e0f10' }] },
-  { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#131316' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#121614' }] },
+  { featureType: 'administrative', elementType: 'geometry', stylers: [{ color: '#3d3d3d' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#ffffff' }] },
+  { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#212121' }] },
+  { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#1f1f1f' }] },
+  { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#272727' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#2b2b2b' }] },
   { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#34343a' }] },
-  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#0c0c0e' }] },
-  { featureType: 'road.local', elementType: 'geometry.fill', stylers: [{ color: '#242428' }] },
-  { featureType: 'road.arterial', elementType: 'geometry.fill', stylers: [{ color: '#45454c' }] },
-  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#6c6c75' }] },
-  { featureType: 'transit.line', elementType: 'geometry', stylers: [{ color: '#2c2c31' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#1a1c21' }] },
-  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#6d7078' }] },
+  { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#666666' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#0f0f0f' }] },
+  { featureType: 'road.arterial', elementType: 'geometry.fill', stylers: [{ color: '#868686' }] },
+  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#b4b4b4' }] },
+  { featureType: 'transit.line', elementType: 'geometry', stylers: [{ color: '#5e5e5e' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#050505' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#a8a8a8' }] },
 ];
 
-/** 昼は Google マップの標準の色、夜は黒基調にする。 */
+/** どちらも白黒。昼は Google マップの標準の地図から、色だけを抜く。 */
 export const mapOptions = (theme: Theme): google.maps.MapOptions =>
   theme === 'day'
-    ? { colorScheme: 'LIGHT', styles: [{ featureType: 'poi.business', stylers: [{ visibility: 'off' }] }] }
-    : { colorScheme: 'DARK', styles: NIGHT_STYLES, backgroundColor: '#0c0c0e' };
+    ? { colorScheme: 'LIGHT', styles: [{ stylers: [{ saturation: -100 }] }, { featureType: 'poi.business', stylers: [{ visibility: 'off' }] }], backgroundColor: '#f1f1f1' }
+    : { colorScheme: 'DARK', styles: NIGHT_STYLES, backgroundColor: '#1c1c1c' };
 
 /** 電波の弱い所で、返事を待ったまま画面が止まらないようにする。 */
 function withTimeout<T>(work: Promise<T>, ms = 12_000): Promise<T> {

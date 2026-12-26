@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getGeo, lastKnownPosition, useGeo, type LatLng } from '../lib/geo';
 import { loadMaps, lookupPlace, mapOptions } from '../lib/google';
 import { addHtmlMarker, type HtmlMarker } from '../lib/marker';
+import { WAY } from '../lib/osm/style';
 import { placeKey } from '../lib/places';
 import { useTheme } from '../lib/theme';
 import { isSame, select, useTrip } from '../lib/trip';
@@ -69,6 +70,7 @@ function useMap(onTap: (at: LatLng, placeId: string | null) => void, onDrag: () 
 export function GoogleMap({ compact, follow, onFollow, recenter, onReady }: MapViewProps) {
   const { fix } = useGeo();
   const { selected, candidates, drivingSince } = useTrip();
+  const theme = useTheme();
   const driving = drivingSince !== null;
 
   const { host, map } = useMap(
@@ -135,12 +137,12 @@ export function GoogleMap({ compact, follow, onFollow, recenter, onReady }: MapV
   useEffect(() => {
     if (!map || !path?.length) return;
     const casing = new google.maps.Polyline({ map, path, clickable: false, strokeColor: '#ffffff', strokeWeight: 12, strokeOpacity: 1, zIndex: 1 });
-    const line = new google.maps.Polyline({ map, path, clickable: false, strokeColor: '#1668ff', strokeWeight: 7, strokeOpacity: 1, zIndex: 2 });
+    const line = new google.maps.Polyline({ map, path, clickable: false, strokeColor: WAY[theme], strokeWeight: 7, strokeOpacity: 1, zIndex: 2 });
     return () => {
       casing.setMap(null);
       line.setMap(null);
     };
-  }, [map, path]);
+  }, [map, path, theme]);
 
   /* 見える範囲を合わせる。候補が出た直後は全体を、選んだ後はその道のりを映す。走り始めたら車を追う。 */
   const shownPins = useRef('');

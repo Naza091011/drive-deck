@@ -1,7 +1,19 @@
 import type { Map as MapLibre } from 'maplibre-gl';
-import { POI } from './style';
+import { POI, WAY } from './style';
 
 /** 地図の上に出す小さな絵を、必要になったときに描く。 */
+
+const BLACK = '#0a0a0a';
+const WHITE = '#ffffff';
+const GREEN = '#00753a';
+
+/** ink は地図の上で目立つ色、paper はその反対。昼と夜で入れ替わる。 */
+const COLORS = {
+  day: { ink: BLACK, paper: WHITE, way: WAY.day },
+  night: { ink: WHITE, paper: BLACK, way: WAY.night },
+};
+type Colors = (typeof COLORS)['day'];
+
 const SCALE = 3;
 const FONT = "-apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif";
 
@@ -28,7 +40,7 @@ function rounded(g: CanvasRenderingContext2D, x: number, y: number, width: numbe
 }
 
 /** 国道の「おにぎり」 */
-const kokudo = (ref: string): Picture => ({
+const kokudo = (ref: string, { ink, paper }: Colors): Picture => ({
   width: 28,
   height: 26,
   draw(g, w, h) {
@@ -41,29 +53,29 @@ const kokudo = (ref: string): Picture => ({
     g.quadraticCurveTo(3, 17, 1.5, 6);
     g.quadraticCurveTo(1, 2, 5, 2);
     g.closePath();
-    g.fillStyle = '#1553b0';
+    g.fillStyle = ink;
     g.fill();
     g.lineWidth = 1.4;
-    g.strokeStyle = '#fff';
+    g.strokeStyle = paper;
     g.stroke();
-    label(g, ref, w / 2, 11.5, ref.length > 2 ? 11.5 : 13.5, '#fff', 20);
+    label(g, ref, w / 2, 11.5, ref.length > 2 ? 11.5 : 13.5, paper, 20);
   },
 });
 
 /** 県道の六角形 */
-const kendo = (ref: string): Picture => ({
+const kendo = (ref: string, { ink, paper }: Colors): Picture => ({
   width: 28,
   height: 24,
   draw(g, w, h) {
     g.beginPath();
     for (const [x, y] of [[7, 1.5], [w - 7, 1.5], [w - 1, h / 2], [w - 7, h - 1.5], [7, h - 1.5], [1, h / 2]] as const) g.lineTo(x, y);
     g.closePath();
-    g.fillStyle = '#2c6fbe';
+    g.fillStyle = ink;
     g.fill();
     g.lineWidth = 1.2;
-    g.strokeStyle = '#fff';
+    g.strokeStyle = paper;
     g.stroke();
-    label(g, ref, w / 2, h / 2 + 0.5, ref.length > 2 ? 10.5 : 12, '#fff', 20);
+    label(g, ref, w / 2, h / 2 + 0.5, ref.length > 2 ? 10.5 : 12, paper, 20);
   },
 });
 
@@ -73,12 +85,12 @@ const kosoku = (ref: string): Picture => ({
   height: 21,
   draw(g, w, h) {
     rounded(g, 1, 1, w - 2, h - 2, 4.5);
-    g.fillStyle = '#00753a';
+    g.fillStyle = GREEN;
     g.fill();
     g.lineWidth = 1.6;
-    g.strokeStyle = '#fff';
+    g.strokeStyle = WHITE;
     g.stroke();
-    label(g, ref, w / 2, h / 2 + 0.5, 12.5, '#fff', w - 6);
+    label(g, ref, w / 2, h / 2 + 0.5, 12.5, WHITE, w - 6);
   },
 });
 
@@ -88,18 +100,19 @@ const plate: Picture = {
   height: 16,
   draw(g, w, h) {
     rounded(g, 0.8, 0.8, w - 1.6, h - 1.6, 4);
-    g.fillStyle = '#00753a';
+    g.fillStyle = GREEN;
     g.fill();
     g.lineWidth = 1.4;
-    g.strokeStyle = '#fff';
+    g.strokeStyle = WHITE;
     g.stroke();
   },
   stretch: { x: [7, 13], y: [6, 10], content: [4, 3, 16, 13] },
 };
 
-/** 番号つきの信号機。曲がる所の信号は大きく、オレンジで目立たせる。 */
-function light(n: string, turn: boolean): Picture {
+/** 番号つきの信号機。曲がる所の信号は、大きくして白黒を逆にする。 */
+function light(n: string, turn: boolean, { ink, paper }: Colors): Picture {
   const [w, h] = turn ? [54, 58] : [40, 42];
+  const [disc, digit] = turn ? [ink, paper] : [paper, ink];
   return {
     width: w,
     height: h,
@@ -112,18 +125,18 @@ function light(n: string, turn: boolean): Picture {
       // 数字
       g.beginPath();
       g.arc(middle, size / 2 + 2.5, size / 2, 0, Math.PI * 2);
-      g.fillStyle = turn ? '#ff7a00' : '#ffffff';
+      g.fillStyle = disc;
       g.fill();
       g.lineWidth = 2;
-      g.strokeStyle = turn ? '#ffffff' : '#10151d';
+      g.strokeStyle = digit;
       g.stroke();
-      label(g, n, middle, size / 2 + 3.2, (turn ? 18 : 13) - (n.length > 1 ? 1.5 : 0), turn ? '#ffffff' : '#10151d', size - 3);
+      label(g, n, middle, size / 2 + 3.2, (turn ? 18 : 13) - (n.length > 1 ? 1.5 : 0), digit, size - 3);
       // 信号機
       rounded(g, middle - lampWidth / 2, lampTop, lampWidth, lampHeight, lampHeight / 2);
-      g.fillStyle = '#10151d';
+      g.fillStyle = BLACK;
       g.fill();
       g.lineWidth = 1.6;
-      g.strokeStyle = '#ffffff';
+      g.strokeStyle = WHITE;
       g.stroke();
       ['#19c37d', '#ffc531', '#ff453a'].forEach((color, i) => {
         g.beginPath();
@@ -137,28 +150,28 @@ function light(n: string, turn: boolean): Picture {
       g.lineTo(middle + 4, lampTop + lampHeight + 0.5);
       g.lineTo(middle, h);
       g.closePath();
-      g.fillStyle = '#10151d';
+      g.fillStyle = BLACK;
       g.fill();
     },
   };
 }
 
-const poi = ([mark, color]: [string, string, number]): Picture => ({
+const poi = (mark: string, { ink, paper }: Colors): Picture => ({
   width: 21,
   height: 21,
   draw(g, w, h) {
     g.beginPath();
     g.arc(w / 2, h / 2, w / 2 - 1.2, 0, Math.PI * 2);
-    g.fillStyle = color;
+    g.fillStyle = paper;
     g.fill();
-    g.lineWidth = 1.6;
-    g.strokeStyle = '#fff';
+    g.lineWidth = 1.2;
+    g.strokeStyle = ink;
     g.stroke();
-    label(g, mark, w / 2, h / 2 + 0.6, mark.length > 1 ? 8.5 : 11.5, '#fff');
+    label(g, mark, w / 2, h / 2 + 0.6, mark.length > 1 ? 8.5 : 11.5, ink);
   },
 });
 
-const arrowhead = (night: boolean): Picture => ({
+const arrowhead = ({ way }: Colors): Picture => ({
   width: 30,
   height: 26,
   draw(g, w, h) {
@@ -169,30 +182,34 @@ const arrowhead = (night: boolean): Picture => ({
     g.closePath();
     g.lineJoin = 'round';
     g.lineWidth = 5;
-    g.strokeStyle = night ? '#04102a' : '#0a3a96';
+    g.strokeStyle = way;
     g.stroke();
-    g.fillStyle = '#fff';
+    g.fillStyle = WHITE;
     g.fill();
   },
 });
 
+/** 絵の名前は「昼か夜か-種類-中身」。例: night-kendo-217 */
 function pictureOf(id: string): Picture | null {
-  if (id === 'plate') return plate;
-  const dash = id.indexOf('-');
-  const [family, rest] = [id.slice(0, dash), id.slice(dash + 1)];
+  const [theme, family, ...parts] = id.split('-');
+  const rest = parts.join('-');
+  const colors = COLORS[theme === 'night' ? 'night' : 'day'];
   switch (family) {
+    case 'plate':
+      return plate;
+    case 'arrowhead':
+      return arrowhead(colors);
     case 'kokudo':
-      return kokudo(rest);
+      return kokudo(rest, colors);
     case 'kendo':
-      return kendo(rest);
+      return kendo(rest, colors);
     case 'kosoku':
       return kosoku(rest);
     case 'light':
-      return light(rest.replace('-turn', ''), rest.endsWith('-turn'));
-    case 'arrowhead':
-      return arrowhead(rest === 'night');
+    case 'turn':
+      return light(rest, family === 'turn', colors);
     case 'poi':
-      return POI[rest] ? poi(POI[rest]) : null;
+      return POI[rest] ? poi(POI[rest][0], colors) : null;
     default:
       return null;
   }
