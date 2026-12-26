@@ -7,7 +7,13 @@ import { createStore, storage } from './store';
  */
 const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const SCOPES = 'user-read-playback-state user-modify-playback-state';
+const SCOPES = [
+  'user-read-playback-state',
+  'user-modify-playback-state',
+  'playlist-read-private',
+  'playlist-read-collaborative',
+  'user-library-read',
+];
 
 const TOKEN_KEY = 'drive-deck.spotify.tokens';
 const PENDING_KEY = 'drive-deck.spotify.pending';
@@ -18,6 +24,8 @@ interface Tokens {
   expiresAt: number;
   /** どの Client ID で取ったものか。ID を変えたら使えない。 */
   clientId: string;
+  /** 許可された範囲。プレイリストを開けるようにする前の連動には、入っていない。 */
+  scope?: string;
 }
 
 interface Pending {
@@ -38,6 +46,9 @@ function saveTokens(next: Tokens | null): void {
 
 export const isSpotifyLinked = (): boolean => tokens.get()?.clientId === getSettings().spotifyClientId;
 export const unlinkSpotify = (): void => saveTokens(null);
+/** プレイリストとお気に入りの曲を見てよいか。前からの連動は、1度つなぎ直してもらう。 */
+export const canBrowseLibrary = (current: Tokens | null): boolean =>
+  !!current?.scope && ['playlist-read-private', 'user-library-read'].every((s) => current.scope!.split(' ').includes(s));
 
 /** Spotify の管理画面に登録する戻り先。1文字でも違うと拒否される。 */
 export function redirectUri(): string {
@@ -67,7 +78,7 @@ export async function startSpotifyLogin(): Promise<void> {
     client_id: pending.clientId,
     response_type: 'code',
     redirect_uri: pending.redirectUri,
-    scope: SCOPES,
+    scope: SCOPES.join(' '),
     state: pending.state,
     code_challenge_method: 'S256',
     code_challenge: await challengeFor(pending.verifier),
@@ -86,6 +97,7 @@ interface TokenResponse {
   access_token: string;
   refresh_token?: string;
   expires_in: number;
+  scope?: string;
 }
 
 async function requestTokens(body: Record<string, string>): Promise<Response> {
@@ -96,12 +108,13 @@ async function requestTokens(body: Record<string, string>): Promise<Response> {
   });
 }
 
-function storeResponse(data: TokenResponse, clientId: string, previousRefresh = ''): void {
+function storeResponse(data: TokenResponse, clientId: string, previous?: Tokens): void {
   saveTokens({
     accessToken: data.access_token,
-    refreshToken: data.refresh_token ?? previousRefresh,
+    refreshToken: data.refresh_token ?? previous?.refreshToken ?? '',
     expiresAt: Date.now() + data.expires_in * 1000,
     clientId,
+    scope: data.scope ?? (previous ? previous.scope : SCOPES.join(' ')), // 省かれていたら、頼んだとおりに許可されている
   });
 }
 
@@ -178,7 +191,7 @@ async function refresh(current: Tokens): Promise<string> {
   }
   if (!response.ok) throw new Error(`token ${response.status}`);
   const data = (await response.json()) as TokenResponse;
-  storeResponse(data, current.clientId, current.refreshToken);
+  storeResponse(data, current.clientId, current);
   return data.access_token;
 }
 

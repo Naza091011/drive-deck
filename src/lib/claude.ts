@@ -8,24 +8,42 @@ import type {
 import { z } from 'zod';
 import { formatClock, formatDistance, formatDuration } from './format';
 import { distanceM, getGeo } from './geo';
-import { searchPlaces, type Place } from './google';
-import { getSettings } from './settings';
+import { placeKey, searchPlaces, type Place } from './places';
+import { getSettings, type Engine } from './settings';
 import { getTrip, showCandidates, type Destination } from './trip';
 
 const MODEL = 'claude-opus-5-6';
 /** 運転席で待たせないよう、考える量は控えめにする。じっくり考えさせたいときは medium 以上に。 */
 const EFFORT = 'low';
 
-const SYSTEM = `あなたは、車のホルダーに置いた iPhone で使うアプリ「Drive Deck」のアシスタントです。日本のドライバーの行き先の相談に乗り、決まったらすぐ出発できるようにするのが役目です。
+/** 地図の種類で、探し方と、わかることが違う。 */
+const MAP_NOTES: Record<Engine, { search: string; show: string; time: string; hours: string }> = {
+  osm: {
+    search:
+      'OpenStreetMap で実在する場所を探す。画面に出す行き先は、必ずこの結果から選ぶ。検索語は、場所の正式な名前（例:「箱根神社」「海老名SA」「道の駅 富士吉田」）か、地名と種類の組み合わせ（例:「箱根 カフェ」「鎌倉 公園」）にする。「絶景」「おしゃれ」「人気」のような感想の言葉では見つからないので、勧めたい場所の名前を先に考えてから、その名前で探す。地名を省くと現在地の近くを優先する。distance_km は直線距離なので、実際の道のりはこれより長い。',
+    show: '選んだ場所を運転者の画面に出す。1か所ごとにカード・地図のピン・「ナビ開始」ボタンが表示される。結果として、車での所要時間（渋滞は含まない）・道のり・到着予想が返る。',
+    time: '渋滞を含まない所要時間は、このツールの結果でわかります。混みやすい曜日や時間帯なら、余裕を見るよう一言添えます。',
+    hours: '営業時間は検索結果に出ません。着くころに閉まっていそうな場所は避け、心配なときだけ web_search で確かめます。',
+  },
+  google: {
+    search:
+      'Google マップで実在する場所を探す。画面に出す行き先は、必ずこの結果から選ぶ。検索語は地名と種類を組み合わせると当たりやすい（例:「箱根 絶景 カフェ」）。地名を省くと現在地の近くを優先する。distance_km は直線距離なので、実際の道のりはこれより長い。',
+    show: '選んだ場所を運転者の画面に出す。1か所ごとにカード・地図のピン・「ナビ開始」ボタンが表示される。結果として、渋滞を考慮した車での所要時間・道のり・到着予想が返る。',
+    time: '渋滞込みの所要時間は、このツールの結果でわかります。',
+    hours: '営業時間がわかる場所は、着くころに開いているかを考えます。',
+  },
+};
+
+const systemPrompt = (engine: Engine): string => `あなたは、車のホルダーに置いた iPhone で使うアプリ「Drive Deck」のアシスタントです。日本のドライバーの行き先の相談に乗り、決まったらすぐ出発できるようにするのが役目です。
 
 行き先を出すときの流れ:
 1. search_places で実在する場所を探します。方向性の違う検索は、まとめて同時に行います。
-2. show_destinations で画面に出します。カードと地図のピン、「ナビ開始」ボタンが並び、運転者は1回押すだけで出発できます。渋滞込みの所要時間は、このツールの結果でわかります。
+2. show_destinations で画面に出します。カードと地図のピン、「ナビ開始」ボタンが並び、運転者は1回押すだけで出発できます。${MAP_NOTES[engine].time}
 3. 最後に、選ぶときの決め手を1〜2文で添えます。名前や所要時間はカードに出ているので繰り返しません。
 
 「おすすめのドライブ先を教えて」のような大まかな相談には、聞き返さず、現在地・時刻・季節から考えて雰囲気の違う3か所を出します。「箱根神社まで」のように行き先が決まっていれば、その1か所だけを出します。時間・距離・食事・同乗者などの条件があれば守り、合う場所がなければ正直に伝えます。
 
-営業時間がわかる場所は、着くころに開いているかを考えます。イベント・天気・通行止めなど、最新の情報で答えが変わるときだけ web_search を使います。
+${MAP_NOTES[engine].hours}イベント・天気・通行止めなど、最新の情報で答えが変わるときだけ web_search を使います。
 
 返事は運転席からひと目で読める長さにします。見出し・箇条書き・記号の装飾・URLは使わず、ふつうの文で書きます。`;
 
@@ -78,22 +96,21 @@ const showInput = z.object({
     .max(4),
 });
 
-function buildTools(found: Map<string, Place>, hooks: AskHooks, withWebSearch: boolean) {
+function buildTools(engine: Engine, found: Map<string, Place>, hooks: AskHooks, withWebSearch: boolean) {
   const search = betaZodTool({
     name: 'search_places',
-    description:
-      'Google マップで実在する場所を探す。画面に出す行き先は、必ずこの結果から選ぶ。検索語は地名と種類を組み合わせると当たりやすい（例:「箱根 絶景 カフェ」）。地名を省くと現在地の近くを優先する。distance_km は直線距離なので、実際の道のりはこれより長い。',
+    description: MAP_NOTES[engine].search,
     inputSchema: searchInput,
     eager_input_streaming: true,
     run: async ({ query }) => {
       hooks.onStatus(`「${query}」を探しています`);
       const { fix } = getGeo();
       const places = await searchPlaces(query, fix);
-      for (const place of places) if (place.placeId) found.set(place.placeId, place);
+      for (const place of places) found.set(placeKey(place), place);
       if (places.length === 0) return '見つかりませんでした。検索語を短くするか、別の言葉で試してください。';
       return JSON.stringify(
         places.map((p) => ({
-          place_id: p.placeId,
+          place_id: placeKey(p),
           name: p.name,
           category: p.category,
           address: p.address,
@@ -108,8 +125,7 @@ function buildTools(found: Map<string, Place>, hooks: AskHooks, withWebSearch: b
 
   const show = betaZodTool({
     name: 'show_destinations',
-    description:
-      '選んだ場所を運転者の画面に出す。1か所ごとにカード・地図のピン・「ナビ開始」ボタンが表示される。結果として、渋滞を考慮した車での所要時間・道のり・到着予想が返る。',
+    description: MAP_NOTES[engine].show,
     inputSchema: showInput,
     eager_input_streaming: true,
     run: async ({ destinations }) => {
@@ -170,8 +186,9 @@ export class Conversation {
 
   async #run(turn: BetaMessageParam, hooks: AskHooks, signal: AbortSignal): Promise<void> {
     // キーは本人が自分の iPhone に入れ、Anthropic にだけ直接送る。間に入るサーバーはない。
+    const { anthropicKey, engine } = getSettings(); // 入れ直したキーがすぐ効くように、質問のたびに読む
     const client = new Anthropic({
-      apiKey: getSettings().anthropicKey, // 入れ直したキーがすぐ効くように、質問のたびに読む
+      apiKey: anthropicKey,
       dangerouslyAllowBrowser: true,
       timeout: 45_000,
       maxRetries: 1,
@@ -182,8 +199,8 @@ export class Conversation {
         max_tokens: 16_000,
         max_iterations: 8,
         output_config: { effort: EFFORT },
-        system: SYSTEM,
-        tools: buildTools(this.#found, hooks, this.#webSearch),
+        system: systemPrompt(engine),
+        tools: buildTools(engine, this.#found, hooks, this.#webSearch),
         messages: [...this.#messages, turn],
         cache_control: { type: 'ephemeral' },
         // 安全判定で断られたとき、別のモデルが自動で引き継ぐ。スレッド方式だと引き継ぎが省かれることがあるため使わない。

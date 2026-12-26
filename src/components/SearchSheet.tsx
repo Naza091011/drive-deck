@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { formatDistance } from '../lib/format';
 import { distanceM, useGeo } from '../lib/geo';
-import { searchPlaces, type Place } from '../lib/google';
+import { placeKey, searchPlaces, type Place } from '../lib/places';
+import { useSettings } from '../lib/settings';
 import { select } from '../lib/trip';
 import { CloseIcon, SearchIcon } from './Icons';
 
@@ -11,6 +12,7 @@ type Result = { kind: 'idle' } | { kind: 'searching' } | { kind: 'done'; places:
 
 export function SearchSheet({ onClose }: { onClose(): void }) {
   const { fix } = useGeo();
+  const { engine } = useSettings();
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<Result>({ kind: 'idle' });
 
@@ -63,7 +65,9 @@ export function SearchSheet({ onClose }: { onClose(): void }) {
         {result.kind === 'searching' && <p className="status">探しています…</p>}
         {result.kind === 'failed' && (
           <p className="error">
-            検索できませんでした。電波か、Googleのキーの1日の上限を確認してください。
+            {engine === 'google'
+              ? '検索できませんでした。電波か、Googleのキーの1日の上限を確認してください。'
+              : '検索できませんでした。混み合っているか、電波が弱いようです。'}
             <button type="button" className="text-button" onClick={() => void run(query)}>
               もう一度
             </button>
@@ -73,7 +77,7 @@ export function SearchSheet({ onClose }: { onClose(): void }) {
         {result.kind === 'done' && (
           <ul className="results">
             {result.places.map((place) => (
-              <li key={place.placeId}>
+              <li key={placeKey(place)}>
                 <button
                   type="button"
                   onClick={() => {
@@ -91,6 +95,14 @@ export function SearchSheet({ onClose }: { onClose(): void }) {
               </li>
             ))}
           </ul>
+        )}
+        {engine === 'osm' && (
+          <p className="hint search-hint">
+            {result.kind !== 'searching' && '店や施設の名前、「箱根 カフェ」のような地名と種類、番地までの住所で探せます。'}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
+              © OpenStreetMap contributors
+            </a>
+          </p>
         )}
       </div>
     </div>

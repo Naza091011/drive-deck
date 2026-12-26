@@ -68,6 +68,26 @@ export function useVisibleHeight(): boolean {
   return keyboard;
 }
 
+/**
+ * 横向きのとき、カメラの切り欠きがどちら側にあるかを styles.css に伝える。
+ * iPhone は左右どちらにも同じ余白を求めてくるので、切り欠きのない側の余白を使えるようにするため。
+ */
+export function useIslandSide(): void {
+  useEffect(() => {
+    const apply = () => {
+      const angle = screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0;
+      document.documentElement.dataset.island = angle === 270 || angle === -90 ? 'right' : 'left';
+    };
+    apply();
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+    return () => {
+      window.removeEventListener('resize', apply);
+      window.removeEventListener('orientationchange', apply);
+    };
+  }, []);
+}
+
 /** 一定間隔で描き直す（到着予想や曲の進みぐあい用）。 */
 export function useNow(everyMs: number, active = true): number {
   const [now, setNow] = useState(Date.now);

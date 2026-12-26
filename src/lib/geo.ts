@@ -9,6 +9,8 @@ export interface Fix extends LatLng {
   accuracy: number;
   /** 進行方向（度）。止まっているときは null。 */
   heading: number | null;
+  /** 速さ（m/秒）。わからないときは 0。 */
+  speed: number;
   at: number;
 }
 
@@ -35,6 +37,7 @@ const store = createStore<GeoState>({ status: auto ? 'searching' : 'off', fix: n
 
 export const getGeo = store.get;
 export const useGeo = () => useStore(store);
+export const onGeo = store.subscribe;
 
 /** 前回終了時の場所。GPS が届くまでの地図の初期表示にだけ使う。 */
 export const lastKnownPosition = (): LatLng | null => storage.read<LatLng>(LAST_KEY);
@@ -77,15 +80,14 @@ function watch(atLaunch: boolean, onDenied?: () => void): void {
     ({ coords, timestamp }) => {
       clearTimeout(silence);
       refused = false;
-      const heading =
-        coords.heading !== null && Number.isFinite(coords.heading) && (coords.speed ?? 0) > 1.5
-          ? coords.heading
-          : null;
+      const speed = Math.max(0, coords.speed ?? 0);
+      const heading = coords.heading !== null && Number.isFinite(coords.heading) && speed > 1.5 ? coords.heading : null;
       const fix: Fix = {
         lat: coords.latitude,
         lng: coords.longitude,
         accuracy: coords.accuracy,
         heading,
+        speed,
         at: timestamp,
       };
       if (store.get().status !== 'ok' && (atLaunch || storage.read(AUTO_KEY) === null)) storage.write(AUTO_KEY, true);

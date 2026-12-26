@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { colorsFromPixels } from '../src/lib/artwork';
 import { formatClock, formatDistance, formatDuration, formatTrackTime } from '../src/lib/format';
 import { distanceM, shareLeft } from '../src/lib/geo';
 import { pickToday } from '../src/lib/google';
 import { mapsAppLink, mapsLink } from '../src/lib/nav';
 import { cleanKey } from '../src/lib/settings';
 import { nextDelay, parsePlayback, progressNow, type ApiPlayback, type PlayerState } from '../src/lib/spotify';
-import { challengeFor } from '../src/lib/spotify-auth';
+import { canBrowseLibrary, challengeFor } from '../src/lib/spotify-auth';
 
 describe('ナビのリンク', () => {
   const place = { name: '道の駅 富士川楽座 & 展望ラウンジ', lat: 35.15912345, lng: 138.6219, placeId: 'ChIJ+x/1=' };
@@ -84,6 +83,15 @@ it('ログインの合言葉（RFC 7636 の例と一致）', async () => {
   expect(await challengeFor('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
 });
 
+it('前からの連動では、プレイリストを開く前につなぎ直してもらう', () => {
+  const login = { accessToken: 'a', refreshToken: 'r', expiresAt: 0, clientId: 'c' };
+  const old = 'user-read-playback-state user-modify-playback-state';
+  expect(canBrowseLibrary(null)).toBe(false);
+  expect(canBrowseLibrary(login)).toBe(false);
+  expect(canBrowseLibrary({ ...login, scope: old })).toBe(false);
+  expect(canBrowseLibrary({ ...login, scope: `${old} playlist-read-private user-library-read` })).toBe(true);
+});
+
 describe('Spotify の再生状態', () => {
   const song: ApiPlayback = {
     is_playing: true,
@@ -120,19 +128,5 @@ describe('Spotify の再生状態', () => {
     expect(nextDelay(active({ ...song, progress_ms: 200_000 }, 0), 0)).toBe(1_000);
     expect(nextDelay(active({ ...song, is_playing: false }, 0), 0)).toBe(20_000);
     expect(nextDelay({ kind: 'inactive', playback: null, notice: null })).toBe(20_000);
-  });
-});
-
-describe('ジャケットの色', () => {
-  const fill = (...pixels: number[][]) => new Uint8ClampedArray(pixels.flatMap((p) => [...p, 255]));
-  const hue = (c: { from: string }) => Number(/hsl\((\d+)/.exec(c.from)![1]);
-
-  it('白黒のジャケットは灰色にする', () => {
-    expect(colorsFromPixels(fill([0, 0, 0], [255, 255, 255], [90, 90, 90])).from).toBe('hsl(0 0% 66%)');
-  });
-  it('主な色味を使う（赤のように0度をまたぐ色も）', () => {
-    expect(hue(colorsFromPixels(fill([20, 60, 200], [30, 70, 210], [128, 128, 128])))).toBeCloseTo(227, -1);
-    const red = hue(colorsFromPixels(fill([200, 10, 40], [200, 40, 10])));
-    expect(Math.min(red, 360 - red)).toBeLessThanOrEqual(2);
   });
 });

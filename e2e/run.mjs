@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
-import { createClaudeFake, createSpotifyFake, HERE, installGoogleFakes, PLACES } from './fakes.mjs';
+import { createClaudeFake, createMapFake, createSpotifyFake, HERE, installGoogleFakes, installGpsFake, PLACES } from './fakes.mjs';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const SHOTS = new URL('./shots/', import.meta.url).pathname;
@@ -10,10 +10,16 @@ mkdirSync(SHOTS, { recursive: true });
 
 const server = await preview({ root: new URL('..', import.meta.url).pathname, preview: { port: 4199, strictPort: true }, logLevel: 'silent' });
 const URL_BASE = 'http://localhost:4199/';
-const browser = await chromium.launch();
+// 地図は WebGL で描くので、画面のない機械ではソフトウェアで描かせる
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-const SETTINGS = { googleKey: 'fake-google-key', spotifyClientId: 'fake-client', anthropicKey: 'sk-ant-fake', navMethod: 'link' };
-const TOKENS = { accessToken: 'good', refreshToken: 'r', expiresAt: Date.now() + 3_600_000, clientId: 'fake-client' };
+const KEYS = { spotifyClientId: 'fake-client', anthropicKey: 'sk-ant-fake', navMethod: 'link', theme: 'day' };
+/** Google マップを選んでいる人 */
+const GOOGLE = { ...KEYS, engine: 'google', googleKey: 'fake-google-key' };
+/** OpenStreetMap の地図（最初からの設定）の人 */
+const OSM = { ...KEYS, engine: 'osm', googleKey: '', tolls: true };
+const SCOPE = 'user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read';
+const TOKENS = { accessToken: 'good', refreshToken: 'r', expiresAt: Date.now() + 3_600_000, clientId: 'fake-client', scope: SCOPE };
 
 /** ドライブ先を聞かれたら、検索 → 候補の表示 → ひとこと、の順に答える */
 function driveAdvisor(body) {
@@ -60,9 +66,10 @@ const PORTRAIT = { viewport: { width: 393, height: 852 }, insets: { top: 59, bot
 const LANDSCAPE = { viewport: { width: 852, height: 393 }, insets: { top: 0, bottom: 21, left: 59, right: 59 } };
 const SMALL = { viewport: { width: 375, height: 667 }, insets: { top: 20, bottom: 0, left: 0, right: 0 } };
 
-async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, claude = driveAdvisor, geolocation = HERE, path = '', storage = {}, spotifyState = {}, realGoogleKeyCheck = false, locationAllowed = true, homeScreen = false, init } = {}) {
+async function open({ screen = PORTRAIT, settings = OSM, tokens = TOKENS, claude = driveAdvisor, geolocation = HERE, path = '', storage = {}, spotifyState = {}, realGoogleKeyCheck = false, locationAllowed = true, homeScreen = false, init, map = {}, gps } = {}) {
   const context = await browser.newContext({
     ...devices['iPhone 15'],
+    deviceScaleFactor: 1,
     viewport: screen.viewport,
     locale: 'ja-JP',
     timezoneId: 'Asia/Tokyo',
@@ -73,6 +80,15 @@ async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, c
   const claudeFake = createClaudeFake(claude);
   await spotify.install(context);
   await claudeFake.install(context);
+  const mapFake = createMapFake(map);
+  await mapFake.install(context);
+  const hosts = new Set();
+  context.on('request', (r) => hosts.add(new URL(r.url()).host));
+  if (gps) {
+    await context.addInitScript(installGpsFake);
+    // 開き直しても同じ場所から始まる
+    await context.addInitScript((fix) => window.__gps(JSON.parse(sessionStorage.getItem('gps')) ?? fix), gps);
+  }
   if (!realGoogleKeyCheck) {
     // 模擬キーのままだと Google がエラー画面を出すため、キーなし（確認用の透かし入り）で本物の地図を読み込む
     await context.route('https://maps.googleapis.com/maps/api/js?*', (route) => {
@@ -100,7 +116,15 @@ async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, c
       if (t) localStorage.setItem('drive-deck.spotify.tokens', JSON.stringify(t));
       for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, JSON.stringify(v));
     },
-    [settings, tokens, { ...(locationAllowed ? { 'drive-deck.locationAuto': true } : {}), ...storage }],
+    [
+      settings,
+      tokens,
+      {
+        ...(settings ? { 'drive-deck.installHintClosed': true } : {}), // 設定がなければ、はじめて開いた人とみなす
+        ...(locationAllowed ? { 'drive-deck.locationAuto': true } : {}),
+        ...storage,
+      },
+    ],
   );
   context.setDefaultTimeout(15_000);
   const page = await context.newPage();
@@ -112,7 +136,18 @@ async function open({ screen = PORTRAIT, settings = SETTINGS, tokens = TOKENS, c
     if (m.type() === 'error' && /Content Security Policy|Uncaught/i.test(m.text())) problems.push(m.text());
   });
   await page.goto(URL_BASE + path);
-  return { context, page, spotify, claude: claudeFake, problems };
+  /** 車を動かす。 */
+  const move = (fix) =>
+    page.evaluate((f) => {
+      sessionStorage.setItem('gps', JSON.stringify(f));
+      window.__gps(f);
+    }, fix);
+  /** 記録した道のりの上を、from から to（m）まで走らせる。 */
+  const ride = async (route, from, to, { every = 60, speed = 15 } = {}) => {
+    for (let m = from; m < to; m += every) await move(route.at(m, { speed }));
+    await move(route.at(to, { speed }));
+  };
+  return { context, page, spotify, claude: claudeFake, map: mapFake.state, hosts, move, ride, problems };
 }
 
 /** キーなしの確認用モードで Google が出す案内を閉じる */
@@ -135,6 +170,7 @@ const eventually = async (check, message, ms = 6_000) => {
   throw last ?? new Error(message);
 };
 
+/** 名前の一部を渡すと、それを含む場面だけを試す。 */
 const only = process.argv[2];
 const queue = [];
 const scenario = (name, run, { clipboard = false } = {}) => {
@@ -158,8 +194,8 @@ async function runOne({ name, run }) {
   }
 }
 
-const { default: define } = await import('./scenarios.mjs');
-define({ assert, dismissGoogleDialog, eventually, scenario, shot, SETTINGS, TOKENS, driveAdvisor, LANDSCAPE, SMALL });
+const tools = { assert, dismissGoogleDialog, eventually, scenario, shot, GOOGLE, OSM, TOKENS, driveAdvisor, PORTRAIT, LANDSCAPE, SMALL };
+for (const file of ['drive', 'music', 'google', 'claude', 'app']) (await import(`./scenarios/${file}.mjs`)).default(tools);
 
 // 場面ごとに独立しているので同時に進める。クリップボードだけは全体で1つなので、使う場面は1列に並べる。
 const drain = async (list) => {

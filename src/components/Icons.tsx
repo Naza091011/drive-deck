@@ -67,28 +67,60 @@ export const StopIcon = (p: P) => (
 );
 export const NavIcon = (p: P) => (
   <svg {...solid} {...p}>
-    <path d="M12 2.6 20 20.4a.6.6 0 0 1-.8.8L12 18l-7.200 3.200a.6.6 0 0 1-.8-.8z" />
+    <path d="M12 2.6 20 20.4a.6.6 0 0 1-.8.8L12 18l-7.2 3.2a.6.6 0 0 1-.8-.8z" />
   </svg>
 );
 export const PlayIcon = (p: P) => (
   <svg {...solid} {...p}>
-    <path d="M8 5.200v13.600a.8.8 0 0 0 1.200.7l11-6.800a.8.8 0 0 0 0-1.400l-11-6.800A.8.8 0 0 0 8 5.200z" />
+    <path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z" />
   </svg>
 );
 export const PauseIcon = (p: P) => (
   <svg {...solid} {...p}>
-    <rect x="6.500" y="5" width="4" height="14" rx=".6" />
-    <rect x="13.500" y="5" width="4" height="14" rx=".6" />
+    <rect x="6.5" y="5" width="4" height="14" rx=".6" />
+    <rect x="13.5" y="5" width="4" height="14" rx=".6" />
   </svg>
 );
 export const PrevIcon = (p: P) => (
   <svg {...solid} {...p}>
-    <path d="M17 6.500v11a.7.7 0 0 1-1.100.6L7.500 12.600a.7.7 0 0 1 0-1.200l8.400-5.500a.7.7 0 0 1 1.100.6z" />
+    <path d="M19.5 6.3v11.4a.8.8 0 0 1-1.2.7l-8.7-5.7a.8.8 0 0 1 0-1.4l8.7-5.7a.8.8 0 0 1 1.2.7z" />
+    <rect x="4.5" y="5.5" width="3" height="13" rx=".8" />
   </svg>
 );
 export const NextIcon = (p: P) => (
   <svg {...solid} {...p}>
-    <path d="M7 6.500v11a.7.7 0 0 0 1.100.6l8.400-5.500a.7.7 0 0 0 0-1.200L8.100 5.900A.7.7 0 0 0 7 6.500z" />
+    <path d="M4.5 6.3v11.4a.8.8 0 0 0 1.2.7l8.7-5.7a.8.8 0 0 0 0-1.4L5.7 5.6a.8.8 0 0 0-1.2.7z" />
+    <rect x="16.5" y="5.5" width="3" height="13" rx=".8" />
+  </svg>
+);
+
+export const BackIcon = (p: P) => (
+  <svg {...line} {...p}>
+    <path d="m14.5 6-6 6 6 6" />
+  </svg>
+);
+export const ListIcon = (p: P) => (
+  <svg {...line} {...p}>
+    <path d="M4 7h11M4 12h11M4 17h7" />
+    <path d="M18.5 17V8l2.5 1.5" />
+    <circle cx="16.5" cy="17" r="2" />
+  </svg>
+);
+export const NoteIcon = (p: P) => (
+  <svg {...line} {...p}>
+    <path d="M9 18V6l10-2v12" />
+    <circle cx="6.5" cy="18" r="2.5" />
+    <circle cx="16.5" cy="16" r="2.5" />
+  </svg>
+);
+export const HeartIcon = (p: P) => (
+  <svg {...solid} {...p}>
+    <path d="M12 20.5C5.5 15.8 3 12.7 3 9.2A4.7 4.7 0 0 1 7.7 4.5c1.8 0 3.4.9 4.3 2.5.9-1.6 2.5-2.5 4.3-2.5A4.7 4.7 0 0 1 21 9.2c0 3.5-2.5 6.6-9 11.3z" />
+  </svg>
+);
+export const ShuffleIcon = (p: P) => (
+  <svg {...line} {...p}>
+    <path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.7 2.2-3 4-3H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" />
   </svg>
 );
 

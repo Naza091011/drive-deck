@@ -1,6 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import '@fontsource/dotgothic16/400.css';
-import '@fontsource-variable/doto/full.css';
 import './styles.css';
 import { App } from './App';
 import { LoginHandoff } from './components/LoginHandoff';

@@ -1,8 +1,6 @@
-import { getSettings } from './settings';
-import { accessToken, isSpotifyLinked, SpotifyLoginRequired, spotifyTokens } from './spotify-auth';
+import { SpotifyError, spotifyRequest } from './spotify-api';
+import { isSpotifyLinked, SpotifyLoginRequired, spotifyTokens } from './spotify-auth';
 import { createStore } from './store';
-
-const API = 'https://api.spotify.com/v1/me/player';
 
 export interface Track {
   id: string;
@@ -36,7 +34,7 @@ export const player = createStore<PlayerState>(INITIAL);
 
 /* ---------- 受け取ったデータの読み取り ---------- */
 
-interface ApiImage {
+export interface ApiImage {
   url: string;
   width: number | null;
 }
@@ -60,7 +58,7 @@ export interface ApiPlayback {
 }
 
 /** カードの表示に十分で、いちばん小さい画像を選ぶ。 */
-function pickImage(images: ApiImage[] | undefined): string | null {
+export function pickImage(images: ApiImage[] | null | undefined): string | null {
   if (!images?.length) return null;
   const sorted = [...images].sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
   return (sorted.find((i) => (i.width ?? 0) >= 250) ?? sorted[sorted.length - 1]).url;
@@ -93,39 +91,7 @@ export function progressNow(p: Playback, now = Date.now()): number {
 
 /* ---------- 通信 ---------- */
 
-class PlayerError extends Error {
-  constructor(
-    readonly status: number,
-    readonly reason: string,
-    readonly retryAfterMs: number,
-  ) {
-    super(`spotify ${status} ${reason}`);
-  }
-}
-
-async function call(method: string, path = '', body?: unknown, retried = false): Promise<Response> {
-  const token = await accessToken(retried);
-  const response = await fetch(API + path, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (response.ok) return response;
-  if (response.status === 401 && !retried) return call(method, path, body, true);
-
-  let reason = '';
-  try {
-    const data = await response.json();
-    reason = data?.error?.reason ?? data?.reason ?? data?.error?.message ?? '';
-  } catch {
-    /* 本文が空のこともある */
-  }
-  const retryAfter = Number(response.headers.get('Retry-After'));
-  throw new PlayerError(response.status, String(reason), retryAfter > 0 ? retryAfter * 1000 : 0);
-}
+const call = (method: 'GET' | 'PUT' | 'POST', path = '', body?: unknown) => spotifyRequest(method, `/me/player${path}`, body);
 
 /* ---------- 定期的な確認 ---------- */
 
@@ -152,7 +118,7 @@ export function nextDelay(state: PlayerState, now = Date.now()): number {
 }
 
 function noticeFor(error: unknown): string {
-  if (error instanceof PlayerError) {
+  if (error instanceof SpotifyError) {
     if (error.status === 429) {
       return /quota/i.test(error.reason)
         ? 'Spotifyの利用回数の上限に達しました。しばらくすると戻ります。'
@@ -194,7 +160,7 @@ async function poll(): Promise<void> {
     failures += 1;
     player.set((s) => ({ ...s, kind: s.kind === 'loading' ? 'inactive' : s.kind, notice: noticeFor(error) }));
     const wait = Math.min(300_000, 5_000 * 2 ** failures);
-    schedule(error instanceof PlayerError ? Math.max(wait, error.retryAfterMs) : Math.min(wait, 30_000));
+    schedule(error instanceof SpotifyError ? Math.max(wait, error.retryAfterMs) : Math.min(wait, 30_000));
   }
 }
 
@@ -229,9 +195,10 @@ export function startPlayer(): () => void {
 const patchPlayback = (patch: Partial<Playback>) =>
   player.set((s) => (s.playback ? { ...s, playback: { ...s.playback, ...patch } } : s));
 
-const isRedundant = (e: unknown) => e instanceof PlayerError && e.status === 403 && !/premium/i.test(e.reason);
+const isRedundant = (e: unknown) => e instanceof SpotifyError && e.status === 403 && !/premium/i.test(e.reason);
 
-async function command(run: () => Promise<unknown>): Promise<void> {
+/** 操作を1つ行う。再生できる機器がないときだけ false を返す。 */
+async function command(run: () => Promise<unknown>): Promise<boolean> {
   pollSeq += 1; // 操作前に始まった確認の結果は古いので捨てる
   clearTimeout(timer);
   try {
@@ -241,17 +208,18 @@ async function command(run: () => Promise<unknown>): Promise<void> {
     expected = null;
     // 「すでに止まっている」などの行き違いは、確認し直せば直る。
     if (!isRedundant(error) && !(error instanceof SpotifyLoginRequired)) {
-      const noDevice = error instanceof PlayerError && error.status === 404;
+      const noDevice = error instanceof SpotifyError && error.status === 404;
       player.set((s) => ({
         ...s,
         kind: noDevice ? 'inactive' : s.kind,
         notice: noDevice ? 'Spotifyを一度開いて再生すると、ここから操作できます。' : noticeFor(error),
       }));
       schedule(noDevice ? 10_000 : 3_000);
-      return;
+      return !noDevice;
     }
   }
   refreshSoon();
+  return true;
 }
 
 interface ApiDevice {
@@ -261,16 +229,17 @@ interface ApiDevice {
   is_restricted: boolean;
 }
 
-/** 再生先が見つからないとき、起きているスマホなどを探してそこで再生する。 */
-async function resumeOnAnyDevice(original: unknown): Promise<void> {
+/** 再生先が見つからないとき、起きているスマホなどを探す。 */
+async function findDevice(original: unknown): Promise<string> {
+  if (!(original instanceof SpotifyError && original.status === 404)) throw original;
   const { devices } = (await (await call('GET', '/devices')).json()) as { devices: ApiDevice[] };
   const usable = devices.filter((d) => d.id && !d.is_restricted);
   const target = usable.find((d) => d.is_active) ?? usable.find((d) => d.type === 'Smartphone') ?? usable[0];
   if (!target) throw original;
-  await call('PUT', '', { device_ids: [target.id], play: true });
+  return target.id!;
 }
 
-export function togglePlay(): Promise<void> {
+export function togglePlay(): Promise<boolean> {
   const { playback, kind } = player.get();
   const isPlaying = !(kind === 'active' && playback?.isPlaying);
   if (playback) patchPlayback({ isPlaying, progressMs: progressNow(playback), at: Date.now() });
@@ -283,19 +252,46 @@ export function togglePlay(): Promise<void> {
     try {
       await call('PUT', '/play');
     } catch (error) {
-      if (!(error instanceof PlayerError && error.status === 404)) throw error;
-      await resumeOnAnyDevice(error);
+      await call('PUT', '', { device_ids: [await findDevice(error)], play: true });
     }
   });
 }
 
-export function nextTrack(): Promise<void> {
+/** 再生するもの。プレイリストやアルバムは contextUri、曲を並べて流すときは uris。 */
+export interface PlayTarget {
+  contextUri?: string;
+  uris?: string[];
+  /** 何番目の曲から始めるか */
+  from?: number;
+  /** 順番を変えて流す。指定しなければ、いまの設定のまま。 */
+  shuffle?: boolean;
+}
+
+export function playThis({ contextUri, uris, from, shuffle }: PlayTarget): Promise<boolean> {
+  expected = { isPlaying: true, until: Date.now() + 2_500 };
+  const body = {
+    ...(contextUri ? { context_uri: contextUri } : { uris }),
+    ...(from === undefined ? {} : { offset: { position: from } }),
+  };
+  return command(async () => {
+    let device = '';
+    try {
+      await call('PUT', '/play', body);
+    } catch (error) {
+      device = `device_id=${encodeURIComponent(await findDevice(error))}`;
+      await call('PUT', `/play?${device}`, body);
+    }
+    if (shuffle !== undefined) await call('PUT', `/shuffle?state=${shuffle}${device && `&${device}`}`);
+  });
+}
+
+export function nextTrack(): Promise<boolean> {
   expected = null;
   return command(() => call('POST', '/next'));
 }
 
 /** 曲の途中なら頭出し、始まってすぐなら前の曲へ（音楽アプリの標準的な動き）。 */
-export function previousTrack(): Promise<void> {
+export function previousTrack(): Promise<boolean> {
   expected = null;
   const { playback } = player.get();
   if (playback && progressNow(playback) > 4_000) {
@@ -304,5 +300,3 @@ export function previousTrack(): Promise<void> {
   }
   return command(() => call('POST', '/previous'));
 }
-
-export const hasSpotifyClientId = (): boolean => getSettings().spotifyClientId !== '';

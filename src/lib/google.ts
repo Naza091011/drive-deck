@@ -1,27 +1,9 @@
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
-import { distanceM, type LatLng } from './geo';
+import type { LatLng } from './geo';
+import type { Place, RouteInfo } from './places';
 import { getSettings } from './settings';
 import { createStore } from './store';
-
-export interface Place extends LatLng {
-  /** Google の場所ID。地図を直接タップした地点にはない。 */
-  placeId?: string;
-  name: string;
-  address?: string;
-  category?: string;
-  rating?: number;
-  ratingCount?: number;
-  /** 今日の営業時間（分かる場合だけ） */
-  hoursToday?: string;
-}
-
-export interface RouteInfo {
-  durationMs: number;
-  distanceM: number;
-  path: LatLng[];
-  origin: LatLng;
-  at: number;
-}
+import type { Theme } from './theme';
 
 export type MapsStatus = 'idle' | 'loading' | 'ready' | 'bad-key' | 'offline';
 export const mapsStatus = createStore<MapsStatus>('idle');
@@ -55,8 +37,8 @@ export function loadMaps(): Promise<void> {
   return loading;
 }
 
-/** 写真のような黒基調の地図。 */
-export const MAP_STYLES: google.maps.MapTypeStyle[] = [
+/** 夜の地図 */
+const NIGHT_STYLES: google.maps.MapTypeStyle[] = [
   { elementType: 'geometry', stylers: [{ color: '#0c0c0e' }] },
   { elementType: 'labels.text.fill', stylers: [{ color: '#a3a3a8' }] },
   { elementType: 'labels.text.stroke', stylers: [{ color: '#0c0c0e' }] },
@@ -77,6 +59,12 @@ export const MAP_STYLES: google.maps.MapTypeStyle[] = [
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#1a1c21' }] },
   { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#6d7078' }] },
 ];
+
+/** 昼は Google マップの標準の色、夜は黒基調にする。 */
+export const mapOptions = (theme: Theme): google.maps.MapOptions =>
+  theme === 'day'
+    ? { colorScheme: 'LIGHT', styles: [{ featureType: 'poi.business', stylers: [{ visibility: 'off' }] }] }
+    : { colorScheme: 'DARK', styles: NIGHT_STYLES, backgroundColor: '#0c0c0e' };
 
 /** 電波の弱い所で、返事を待ったまま画面が止まらないようにする。 */
 function withTimeout<T>(work: Promise<T>, ms = 12_000): Promise<T> {
@@ -160,13 +148,10 @@ export async function lookupPlace(placeId: string, fallback: LatLng): Promise<Pl
   }
 }
 
-const ROUTE_TTL_MS = 5 * 60_000;
-const ROUTE_ORIGIN_SLACK_M = 500;
-const routeCache = new Map<string, RouteInfo>();
-const routePending = new Map<string, Promise<RouteInfo>>();
-const routeKey = (p: Place) => p.placeId ?? `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+/** 車でのルートと、渋滞込みの所要時間 */
+export const requestRoute = (origin: LatLng, to: Place): Promise<RouteInfo> => withTimeout(askRoute(origin, to));
 
-async function requestRoute(origin: LatLng, to: Place): Promise<RouteInfo> {
+async function askRoute(origin: LatLng, to: Place): Promise<RouteInfo> {
   await loadMaps();
   const { Route } = (await importLibrary('routes')) as google.maps.RoutesLibrary;
   const { routes } = await Route.computeRoutes({
@@ -189,24 +174,4 @@ async function requestRoute(origin: LatLng, to: Place): Promise<RouteInfo> {
     origin: { lat: origin.lat, lng: origin.lng },
     at: Date.now(),
   };
-}
-
-/** 車でのルートと、渋滞込みの所要時間。直前の結果は使い回して、Google への問い合わせ回数を節約する。 */
-export function computeRoute(origin: LatLng, to: Place): Promise<RouteInfo> {
-  const key = routeKey(to);
-  const cached = routeCache.get(key);
-  if (cached && Date.now() - cached.at < ROUTE_TTL_MS && distanceM(cached.origin, origin) < ROUTE_ORIGIN_SLACK_M) {
-    return Promise.resolve(cached);
-  }
-  const running = routePending.get(key);
-  if (running) return running;
-
-  const request = withTimeout(requestRoute(origin, to))
-    .then((info) => {
-      routeCache.set(key, info);
-      return info;
-    })
-    .finally(() => routePending.delete(key));
-  routePending.set(key, request);
-  return request;
 }

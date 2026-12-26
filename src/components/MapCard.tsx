@@ -1,257 +1,134 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { isInstalled, isIOS, useNow } from '../lib/device';
+import { remaining, useDrive } from '../lib/drive';
 import { formatClock, formatDistance, formatDuration } from '../lib/format';
-import { getGeo, lastKnownPosition, shareLeft, startGeo, useGeo, type GeoStatus, type LatLng } from '../lib/geo';
-import { loadMaps, lookupPlace, MAP_STYLES, mapsStatus } from '../lib/google';
-import { addHtmlMarker, type HtmlMarker } from '../lib/marker';
+import { shareLeft, startGeo, useGeo } from '../lib/geo';
+import { mapsStatus } from '../lib/google';
 import { useSettings } from '../lib/settings';
-import { useStore } from '../lib/store';
-import { clearTrip, destinationId, isSame, keepRouteFresh, select, useTrip } from '../lib/trip';
-import { CloseIcon, GearIcon, LocateIcon, SearchIcon } from './Icons';
+import { storage, useStore } from '../lib/store';
+import { keepRouteFresh, stopDriving, useTrip } from '../lib/trip';
+import { GoogleMap } from './GoogleMap';
+import { LocateIcon, SearchIcon } from './Icons';
 import { LocationButton } from './Location';
-import { NavButton } from './NavButton';
 
-const TOKYO: LatLng = { lat: 35.6812, lng: 139.7671 };
-const ZOOM = 15;
-const ROUTE_COLOR = '#ff2531';
+/** 2種類の地図（OsmMap・GoogleMap）に共通の受け口 */
+export interface MapViewProps {
+  /** Claude や音楽の画面を開いている間は、地図が小さくなる */
+  compact: boolean;
+  /** 車を追うか。指で動かしたら onFollow(false) を呼ぶ。 */
+  follow: boolean;
+  onFollow(follow: boolean): void;
+  /** 「現在地に戻る」を押した回数 */
+  recenter: number;
+  onReady(): void;
+  /** 電波が弱く、地図の絵が何も出ていない */
+  onBlank(blank: boolean): void;
+  /** この端末では地図を描けない */
+  onFail(): void;
+}
+
+/** 案内中に地図を動かしても、触らずにこれだけたてば車に戻る */
+const RETURN_MS = 12_000;
 
 interface Props {
-  /** Claude と話している間は地図が小さくなるので、ピンとルートだけにする */
   compact: boolean;
   onSearch(): void;
   onSettings(): void;
   onLocationHelp(): void;
 }
 
-function useMap(enabled: boolean, onTap: (at: LatLng, placeId: string | null) => void, onDrag: () => void) {
-  const host = useRef<HTMLDivElement>(null);
-  const [map, setMap] = useState<google.maps.Map | null>(null);
-  const handlers = useRef({ onTap, onDrag });
-  handlers.current = { onTap, onDrag };
-
-  useEffect(() => {
-    if (!enabled || map) return;
-    let done = false;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let wait = 2_000;
-    const create = () => {
-      clearTimeout(retry);
-      loadMaps()
-        .then(() => {
-          if (done || !host.current) return;
-          done = true;
-          const instance = new google.maps.Map(host.current, {
-            center: getGeo().fix ?? lastKnownPosition() ?? TOKYO,
-            zoom: ZOOM,
-            colorScheme: 'DARK',
-            styles: MAP_STYLES,
-            backgroundColor: '#0c0c0e',
-            disableDefaultUI: true,
-            keyboardShortcuts: false,
-            gestureHandling: 'greedy',
-          });
-          instance.addListener('dragstart', () => handlers.current.onDrag());
-          instance.addListener('click', (event: google.maps.MapMouseEvent | google.maps.IconMouseEvent) => {
-            event.stop(); // 施設アイコンの標準の吹き出しは出さない
-            if (event.latLng) {
-              handlers.current.onTap(event.latLng.toJSON(), 'placeId' in event ? event.placeId : null);
-            }
-          });
-          setMap(instance);
-        })
-        .catch(() => {
-          if (done) return;
-          // 電波が戻った直後はまだつながらないことがあるので、つながるまで間隔を空けて試す
-          retry = setTimeout(create, wait);
-          wait = Math.min(wait * 2, 30_000);
-        });
-    };
-    create();
-    window.addEventListener('online', create);
-    return () => {
-      done = true;
-      clearTimeout(retry);
-      window.removeEventListener('online', create);
-    };
-  }, [enabled, map]);
-
-  return { host, map };
-}
-
 export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props) {
-  const { googleKey } = useSettings();
-  const status = useStore(mapsStatus);
+  const { engine, googleKey } = useSettings();
+  const googleStatus = useStore(mapsStatus);
   const { status: geoStatus, fix } = useGeo();
-  const located = geoStatus !== 'off' && geoStatus !== 'denied';
-  const { selected, candidates, drivingSince } = useTrip();
-  const [follow, setFollow] = useState(true);
+  const { selected, drivingSince } = useTrip();
+  const driving = drivingSince !== null;
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [blank, setBlank] = useState(false);
+  const [{ follow }, setFollow] = useState({ follow: true, at: 0 });
+  const [recenter, setRecenter] = useState(0);
+  const OsmMap = useOsmMap(engine === 'osm', () => setState('failed'));
 
-  const { host, map } = useMap(
-    googleKey !== '',
-    (at, placeId) => {
-      if (compact) return;
-      select({ ...at, placeId: placeId ?? undefined, name: placeId ? '読み込み中…' : '地図で選んだ場所' });
-      if (placeId) void lookupPlace(placeId, at).then(select);
-    },
-    () => setFollow(false),
-  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 位置が届くたび
+  useEffect(keepRouteFresh, [fix]);
 
-  /* 現在地 */
-  const me = useRef<{ marker: HtmlMarker; element: HTMLElement } | null>(null);
-  useEffect(() => {
-    if (!map || !fix) return;
-    if (!me.current) {
-      const element = document.createElement('div');
-      element.className = 'me';
-      element.innerHTML = '<i></i>';
-      me.current = { element, marker: addHtmlMarker(map, element, fix) };
-      if (follow) map.setCenter(fix);
-    } else {
-      me.current.marker.move(fix);
-      if (follow) map.panTo(fix);
-    }
-    const { element } = me.current;
-    element.classList.toggle('me--moving', fix.heading !== null);
-    if (fix.heading !== null) element.style.setProperty('--heading', `${fix.heading}deg`);
-    keepRouteFresh();
-  }, [map, fix, follow]);
-
-  /* 行き先のピン */
-  const pins = candidates.length > 0 ? candidates : selected ? [selected] : [];
-  const pinKey = pins.map(destinationId).join('|');
-  const selectedId = selected ? destinationId(selected) : '';
-  useEffect(() => {
-    if (!map) return;
-    const markers = pins.map((place, i) => {
-      const element = document.createElement('button');
-      element.type = 'button';
-      element.className = isSame(place, selected) ? 'pin pin--selected' : 'pin';
-      element.innerHTML = '<b></b>';
-      element.querySelector('b')!.textContent = pins.length > 1 ? String(i + 1) : '';
-      element.setAttribute('aria-label', place.name);
-      element.addEventListener('click', () => select(place));
-      return addHtmlMarker(map, element, place, { interactive: true });
-    });
-    return () => markers.forEach((m) => m.remove());
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 場所と選択が変わったときだけ作り直す
-  }, [map, pinKey, selectedId]);
-
-  /* ルートの線 */
-  const path = selected?.route?.path;
-  const hasPath = !!path?.length;
-  useEffect(() => {
-    if (!map || !path?.length) return;
-    const casing = new google.maps.Polyline({ map, path, clickable: false, strokeColor: '#000', strokeWeight: 10, strokeOpacity: 0.85, zIndex: 1 });
-    const line = new google.maps.Polyline({ map, path, clickable: false, strokeColor: ROUTE_COLOR, strokeWeight: 5, strokeOpacity: 1, zIndex: 2 });
-    return () => {
-      casing.setMap(null);
-      line.setMap(null);
-    };
-  }, [map, path]);
-
-  /* 見える範囲を合わせる。候補が出た直後は全体を、選んだ後はその道のりを映す。走り始めたら車を追う。 */
-  const shownPins = useRef('');
-  useEffect(() => {
-    if (!map || !selected || drivingSince) return;
-    const overview = compact && pins.length > 1 && shownPins.current !== pinKey;
-    const timer = setTimeout(() => {
-      const bounds = new google.maps.LatLngBounds();
-      const here = getGeo().fix;
-      if (here) bounds.extend(here);
-      if (overview) pins.forEach((p) => bounds.extend(p));
-      else {
-        bounds.extend(selected);
-        path?.forEach((p) => bounds.extend(p));
-      }
-      map.fitBounds(bounds, compact ? 44 : { top: 96, right: 40, bottom: 120, left: 40 });
-      setFollow(false);
-      if (overview && path) shownPins.current = pinKey;
-    }, 80); // 地図の大きさが変わり終わるのを待つ
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 行き先や表示の大きさが変わったときだけ。同じ道のりの計算し直しでは動かさない
-  }, [map, selectedId, pinKey, hasPath, compact]);
-
-  const recenter = () => {
-    setFollow(true);
-    if (map && fix) {
-      map.setZoom(ZOOM);
-      map.panTo(fix);
-    }
+  const back = () => {
+    setFollow({ follow: true, at: Date.now() });
+    setRecenter((n) => n + 1);
   };
+  const onFollow = (next: boolean) => setFollow({ follow: next, at: Date.now() });
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- ナビを始めた瞬間だけ
-  useEffect(() => void (drivingSince && recenter()), [drivingSince]);
+  /* ナビの始まりと終わり */
+  useEffect(() => setFollow({ follow: driving || !selected, at: Date.now() }), [driving, !selected]);
+
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (follow || !driving) return;
+    const timer = setTimeout(back, RETURN_MS);
+    return () => clearTimeout(timer);
+  }, [follow, driving, waiting]);
 
   const locate = () => {
     if (geoStatus === 'denied') onLocationHelp();
     else if (geoStatus === 'off' || geoStatus === 'unavailable') startGeo(onLocationHelp);
-    recenter();
+    back();
   };
 
-  const clear = () => {
-    clearTrip();
-    shownPins.current = '';
-    recenter();
+  const view: MapViewProps = {
+    compact,
+    follow,
+    onFollow,
+    recenter,
+    onReady: () => setState('ready'),
+    onBlank: setBlank,
+    onFail: () => setState('failed'),
   };
+  const needsKey = engine === 'google' && !googleKey;
 
   return (
-    <section className={compact ? 'card map-card map-card--compact' : 'card map-card'} aria-label="地図">
-      <div className="map-host" ref={host} />
-      {!googleKey ? (
-        <FirstRun onSettings={onSettings} />
-      ) : status === 'bad-key' ? (
+    <section className="map-card" aria-label="地図" onPointerDown={() => setWaiting((n) => n + 1)}>
+      {engine === 'google' ? !needsKey && <GoogleMap {...view} /> : OsmMap && <OsmMap {...view} />}
+
+      {needsKey ? (
+        <MapMessage
+          title="Googleのキーが必要です"
+          body="Googleマップで表示するには、無料のキーを一度だけ設定します。"
+          action="設定する"
+          onAction={onSettings}
+        />
+      ) : engine === 'google' && googleStatus === 'bad-key' ? (
         <MapMessage
           title="Googleのキーが使えません"
           body="キーのコピー漏れか、地図の利用が有効になっていない可能性があります。"
           action="設定を開く"
           onAction={onSettings}
         />
-      ) : status === 'offline' && !map ? (
-        <MapMessage title="地図を読み込めません" body="電波が戻ると自動で表示します。" action="もう一度" onAction={() => location.reload()} />
-      ) : !map ? (
+      ) : state === 'failed' || (engine === 'google' && googleStatus === 'offline' && state === 'loading') ? (
+        <MapMessage title="地図を読み込めません" body="電波の良い所で、もう一度お試しください。" action="もう一度" onAction={() => location.reload()} />
+      ) : blank ? (
+        <p className="map-loading">電波が弱いため、地図を表示できません</p>
+      ) : state === 'loading' ? (
         <p className="map-loading">地図を読み込んでいます…</p>
-      ) : null}
+      ) : (
+        !selected && !compact && <InstallHint />
+      )}
 
-      {!compact && googleKey && (
+      {!needsKey && !compact && (
         <>
-          <header className="map-top">
-            <div className={selected ? 'target target--set' : 'target'}>
-              <button type="button" className="target-main" onClick={onSearch}>
-                <i className="dot dot--red" />
-                <span>
-                  <small>{selected ? '目的地' : '目的地を設定'}</small>
-                  <strong>{selected ? selected.name : '地図をタップしてルート検索'}</strong>
-                </span>
-              </button>
-              {selected && (
-                <button type="button" className="target-clear" onClick={clear} aria-label="目的地を消す">
-                  <CloseIcon />
-                </button>
-              )}
-            </div>
-            <GpsBadge status={geoStatus} />
-          </header>
-
           <div className="map-tools">
-            <button type="button" className="round" onClick={onSearch} aria-label="場所を検索">
-              <SearchIcon />
-            </button>
-            <button type="button" className="round" onClick={onSettings} aria-label="設定">
-              <GearIcon />
-            </button>
-          </div>
-
-          <footer className="map-bottom">
-            {located ? <Eta /> : <LocationButton onAsk={() => setFollow(true)} onHelp={onLocationHelp} />}
-            <button
-              type="button"
-              className={follow && located ? 'round round--on' : 'round'}
-              onClick={locate}
-              aria-label="現在地に戻る"
-            >
+            {selected && (
+              <button type="button" className="round" onClick={onSearch} aria-label="場所を検索">
+                <SearchIcon />
+              </button>
+            )}
+            <button type="button" className={follow && fix ? 'round round--on' : 'round'} onClick={locate} aria-label="現在地に戻る">
               <LocateIcon />
             </button>
-            {selected && <NavButton target={selected} again={drivingSince !== null} />}
+          </div>
+          <footer className="map-bottom">
+            {geoStatus === 'searching' && <span className="gps">GPSを探しています…</span>}
+            <LocationButton onAsk={() => setFollow({ follow: true, at: Date.now() })} onHelp={onLocationHelp} />
+            {driving && <EtaStrip />}
           </footer>
         </>
       )}
@@ -259,33 +136,55 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
   );
 }
 
-function Eta() {
-  const { selected, drivingSince } = useTrip();
-  const { fix } = useGeo();
-  const route = selected?.route;
-  const now = useNow(15_000, !!route);
-  if (selected && route === null) return <p className="eta eta--note">到着時刻は計算できませんでした</p>;
-  // 出発前は「いま出たら」の時刻。走り始めたら、最後に計算した到着時刻に向けて減らしていく。
-  const left = route && fix && drivingSince ? shareLeft(route.path, fix) : 1;
-  const arrival = route ? (drivingSince ? route.at : now) + route.durationMs : 0;
-  const [distance, unit] = route ? formatDistance(route.distanceM * left).split(' ') : ['-.-', 'km'];
-  return (
-    <p className="eta">
-      <b>{route ? formatClock(new Date(arrival)) : '--:--'}</b>
-      <span>到着</span>
-      <b>{distance}</b>
-      <span>{unit}</span>
-      {route && <em>{formatDuration(arrival - now)}</em>}
-    </p>
-  );
+/** OpenStreetMap の地図の部品は大きいので、選ばれているときだけ読み込む。 */
+function useOsmMap(enabled: boolean, onFail: () => void) {
+  const [view, setView] = useState<ComponentType<MapViewProps> | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    import('./OsmMap').then(
+      (module) => current && setView(() => module.default),
+      (error: unknown) => {
+        console.warn('地図の部品を読み込めません', error);
+        if (current) onFail();
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
+  return view;
 }
 
-function GpsBadge({ status }: { status: GeoStatus }) {
-  const off = status === 'off' || status === 'denied';
+/** 案内中の到着予想。Google のルートでは、最後に計算した到着時刻に向けて減らしていく。 */
+function EtaStrip() {
+  const { selected } = useTrip();
+  const drive = useDrive();
+  const { fix } = useGeo();
+  const now = useNow(15_000);
+  const route = selected?.route;
+  if (drive?.arrived) return null; // 上の「終わる」で終える
+  let left: { distanceM: number; durationMs: number } | null = null;
+  if (drive) left = remaining(drive);
+  else if (route && !route.guide) {
+    const share = fix ? shareLeft(route.path, fix) : 1;
+    left = { distanceM: route.distanceM * share, durationMs: Math.max(0, route.at + route.durationMs - now) };
+  }
   return (
-    <span className={status === 'ok' || off ? 'gps' : 'gps gps--searching'} aria-label={off ? '現在地はオフ' : undefined}>
-      <i className={off ? 'dot dot--red' : 'dot'} /> GPS
-    </span>
+    <div className="eta">
+      {left && (
+        <p>
+          <b>{formatClock(new Date(now + left.durationMs))}</b>
+          <span>到着</span>
+          <span className="eta-time">{formatDuration(left.durationMs)}</span>
+          <span>{formatDistance(left.distanceM)}</span>
+        </p>
+      )}
+      <button type="button" onClick={stopDriving}>
+        終了
+      </button>
+    </div>
   );
 }
 
@@ -301,29 +200,31 @@ function MapMessage(props: { title: string; body: string; action: string; onActi
   );
 }
 
-function FirstRun({ onSettings }: { onSettings(): void }) {
-  if (isIOS && !isInstalled) {
-    return (
-      <div className="map-message">
-        <h2>まずホーム画面に追加</h2>
-        <ol>
-          <li>Safariの共有ボタン（□に↑）を押す。見当たらなければ右下の「…」→「共有」</li>
-          <li>「ホーム画面に追加」→「追加」。見当たらなければ「その他」の中</li>
-          <li>できたアイコンから開き直す</li>
-        </ol>
-        <p>設定はSafariと共有されないので、アイコンから開いて始めてください。</p>
-        <button type="button" className="ghost" onClick={onSettings}>
-          Safariのまま使う
-        </button>
-      </div>
-    );
-  }
+const HINT_KEY = 'drive-deck.installHintClosed';
+
+/** Safari で開いた人に、ホーム画面への追加を勧める。 */
+function InstallHint() {
+  const [closed, setClosed] = useState(() => storage.read<boolean>(HINT_KEY) === true);
+  if (!isIOS || isInstalled || closed) return null;
   return (
-    <MapMessage
-      title="はじめに"
-      body="地図・Spotify・Claudeをつなぎます。どれも一度だけの設定です。"
-      action="設定をはじめる"
-      onAction={onSettings}
-    />
+    <div className="map-message">
+      <h2>まずホーム画面に追加</h2>
+      <ol>
+        <li>Safariの共有ボタン（□に↑）を押す。見当たらなければ右下の「…」→「共有」</li>
+        <li>「ホーム画面に追加」→「追加」。見当たらなければ「その他」の中</li>
+        <li>できたアイコンから開き直す</li>
+      </ol>
+      <p>設定はSafariと共有されないので、アイコンから開いて始めてください。</p>
+      <button
+        type="button"
+        className="ghost"
+        onClick={() => {
+          storage.write(HINT_KEY, true);
+          setClosed(true);
+        }}
+      >
+        Safariのまま使う
+      </button>
+    </div>
   );
 }

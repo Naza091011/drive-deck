@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isInstalled, isIOS } from '../lib/device';
 import { mapsStatus } from '../lib/google';
-import { cleanKey, updateSettings, useSettings } from '../lib/settings';
+import { forgetRoutes } from '../lib/places';
+import { cleanKey, updateSettings, useSettings, type Engine } from '../lib/settings';
 import {
+  canBrowseLibrary,
   finishWithPastedCode,
   hasPendingLogin,
   redirectUri,
@@ -12,15 +14,18 @@ import {
 } from '../lib/spotify-auth';
 import { useStore } from '../lib/store';
 import { showToast } from '../lib/toast';
+import { clearTrip, refreshRoute } from '../lib/trip';
 import { CloseIcon } from './Icons';
 
-export type SettingsSection = 'google' | 'spotify' | 'claude';
+export type SettingsSection = 'map' | 'spotify' | 'claude';
 
 export function SettingsSheet({ section, onClose }: { section: SettingsSection | null; onClose(): void }) {
   const settings = useSettings();
   const tokens = useStore(spotifyTokens);
   const maps = useStore(mapsStatus);
   const linked = tokens !== null && tokens.clientId === settings.spotifyClientId;
+  const needsRelink = linked && !canBrowseLibrary(tokens);
+  const google = settings.engine === 'google';
   const body = useRef<HTMLDivElement>(null);
   const uri = redirectUri();
 
@@ -44,28 +49,92 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
           </p>
         )}
 
-        <Section id="google" title="Googleマップ" state={!settings.googleKey ? '未設定' : maps === 'bad-key' ? 'エラー' : '設定済み'} ok={!!settings.googleKey && maps !== 'bad-key'}>
-          <ol>
-            <li>
-              <ExternalLink href="https://mapsplatform.google.com/maps-demo-key/">Maps Demo Keyのページ</ExternalLink>
-              を開き、Googleアカウントでキーを作る（無料・カード登録なし）
-            </li>
-            <li>できたキーをコピーして、ここに貼り付ける</li>
-          </ol>
-          <KeyField
-            label="Googleのキー"
-            value={settings.googleKey}
-            onSave={(googleKey) => {
-              updateSettings({ googleKey });
-              location.reload(); // 地図は起動時のキーで読み込むため
-            }}
+        <Section
+          id="map"
+          title="地図"
+          state={!google ? '' : !settings.googleKey ? 'キーが未設定' : maps === 'bad-key' ? 'キーのエラー' : '設定済み'}
+          ok={!!settings.googleKey && maps !== 'bad-key'}
+        >
+          <Choice
+            label="地図の種類"
+            value={settings.engine}
+            options={[
+              ['osm', '信号の案内つき'],
+              ['google', 'Googleマップ'],
+            ]}
+            onChange={switchEngine}
           />
-          <p className="hint">
-            地図・検索・ルート計算がそれぞれ1日100回まで使えます。超えても翌日まで止まるだけで、請求はされません。無料のまま使うため、Google側で請求先（カード）は登録しないでください。
-          </p>
+          {google ? (
+            <>
+              <p className="hint">
+                Googleの決まりで、曲がり角や信号の案内はこの画面に出せません。「ナビ開始」でGoogleマップのアプリが開きます。
+              </p>
+              <ol>
+                <li>
+                  <ExternalLink href="https://mapsplatform.google.com/maps-demo-key/">Maps Demo Keyのページ</ExternalLink>
+                  を開き、Googleアカウントでキーを作る（無料・カード登録なし）
+                </li>
+                <li>できたキーをコピーして、ここに貼り付ける</li>
+              </ol>
+              <KeyField
+                label="Googleのキー"
+                value={settings.googleKey}
+                onSave={(googleKey) => {
+                  updateSettings({ googleKey });
+                  location.reload(); // 地図は起動時のキーで読み込むため
+                }}
+              />
+              <p className="hint">
+                地図・検索・ルート計算がそれぞれ1日100回まで使えます。超えても翌日まで止まるだけで、請求はされません。無料のまま使うため、Google側で請求先（カード）は登録しないでください。
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="hint">
+                次に曲がる所が何個目の信号かを、この画面で案内します。無料で、キーもいりません。所要時間に渋滞は入りません。
+              </p>
+              <h3>有料道路</h3>
+              <Choice
+                label="有料道路"
+                value={settings.tolls ? 'use' : 'avoid'}
+                options={[
+                  ['use', '使う'],
+                  ['avoid', '使わない'],
+                ]}
+                onChange={(choice) => {
+                  updateSettings({ tolls: choice === 'use' });
+                  forgetRoutes();
+                  void refreshRoute();
+                }}
+              />
+              <p className="hint">
+                信号の数は、OpenStreetMapの地図のデータから数えています。載っていない信号もあるので、距離・交差点の名前・標識も一緒に見てください。現在地と行き先は、道を計算する無料のサーバー（OpenStreetMapのFOSSGIS・Nominatim、国土地理院）に送られます。
+              </p>
+              <p className="hint credits">
+                <ExternalLink href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</ExternalLink>
+                <ExternalLink href="https://openfreemap.org/">OpenFreeMap</ExternalLink>
+                <ExternalLink href="https://www.openmaptiles.org/">© OpenMapTiles</ExternalLink>
+                <ExternalLink href="https://valhalla.github.io/valhalla/">Valhalla</ExternalLink>
+                <ExternalLink href="https://overturemaps.org/">Overture Maps</ExternalLink>
+                <ExternalLink href="https://operations.osmfoundation.org/policies/nominatim/">Nominatimの利用の決まり</ExternalLink>
+              </p>
+            </>
+          )}
+          <h3>画面の色</h3>
+          <Choice
+            label="画面の色"
+            value={settings.theme}
+            options={[
+              ['auto', '自動'],
+              ['day', '明るい'],
+              ['night', '暗い'],
+            ]}
+            onChange={(theme) => updateSettings({ theme })}
+          />
+          <p className="hint">「自動」は、日が沈むと暗い色に変わります。</p>
         </Section>
 
-        <Section id="spotify" title="Spotify" state={linked ? '連動中' : settings.spotifyClientId ? 'あと少し' : '未設定'} ok={linked}>
+        <Section id="spotify" title="Spotify" state={needsRelink ? 'つなぎ直しが必要' : linked ? '連動中' : settings.spotifyClientId ? 'あと少し' : '未設定'} ok={linked && !needsRelink}>
           <ol>
             <li>
               <ExternalLink href="https://developer.spotify.com/dashboard">Spotifyの開発者ページ</ExternalLink>
@@ -86,12 +155,13 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
               updateSettings({ spotifyClientId });
             }}
           />
-          {settings.spotifyClientId && !linked && (
+          {needsRelink && <p>プレイリストを開くには、もう一度だけつないで「同意する」を押してください。</p>}
+          {settings.spotifyClientId && (!linked || needsRelink) && (
             <button type="button" className="primary" onClick={() => void startSpotifyLogin()}>
-              Spotifyとつなぐ
+              {linked ? 'つなぎ直す' : 'Spotifyとつなぐ'}
             </button>
           )}
-          {settings.spotifyClientId && !linked && hasPendingLogin() && <PasteLoginCode />}
+          {settings.spotifyClientId && (!linked || needsRelink) && hasPendingLogin() && <PasteLoginCode />}
           {linked && (
             <button type="button" className="ghost" onClick={unlinkSpotify}>
               連動をやめる
@@ -117,30 +187,46 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
           <p className="hint">質問と現在地はAnthropicに送られ、最長30日保存されます。</p>
         </Section>
 
-        <Section id="nav" title="ナビの開き方" state="" ok>
-          <div className="segmented" role="radiogroup" aria-label="ナビの開き方">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.navMethod === 'link'}
-              onClick={() => updateSettings({ navMethod: 'link' })}
-            >
-              すぐ案内開始
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.navMethod === 'app'}
-              onClick={() => updateSettings({ navMethod: 'app' })}
-            >
-              ルート画面を開く
-            </button>
-          </div>
+        <Section id="nav" title="Googleマップの開き方" state="" ok>
+          <Choice
+            label="Googleマップの開き方"
+            value={settings.navMethod}
+            options={[
+              ['link', 'すぐ案内開始'],
+              ['app', 'ルート画面を開く'],
+            ]}
+            onChange={(navMethod) => updateSettings({ navMethod })}
+          />
           <p className="hint">「すぐ案内開始」でGoogleマップのアプリが開かない場合は、もう一方に切り替えてください。</p>
         </Section>
 
         <p className="hint">キーはこのiPhoneの中にだけ保存され、それぞれのサービス以外には送られません。</p>
       </div>
+    </div>
+  );
+}
+
+/** 地図を替えると、地図・検索・ルートがまとめて替わる。前の地図で調べた結果は持ち越さない（Google の規約）。 */
+function switchEngine(engine: Engine): void {
+  clearTrip();
+  updateSettings({ engine });
+  location.reload();
+}
+
+function Choice<T extends string>(props: { label: string; value: T; options: [T, string][]; onChange(value: T): void }) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={props.label}>
+      {props.options.map(([value, text]) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={props.value === value}
+          onClick={() => value !== props.value && props.onChange(value)}
+        >
+          {text}
+        </button>
+      ))}
     </div>
   );
 }

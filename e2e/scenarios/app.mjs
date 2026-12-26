@@ -1,0 +1,232 @@
+/** 位置情報・設定・画面の大きさなど、アプリ全体 */
+export default function ({ assert, eventually, scenario, shot, GOOGLE, OSM, LANDSCAPE, SMALL }) {
+  const askFirstSuggestion = async (page) => {
+    await page.getByRole('button', { name: 'Claudeに聞く' }).click();
+    await page.getByRole('button', { name: 'おすすめのドライブ先を教えて' }).click();
+  };
+
+  /**
+   * iPhone の真似: 設定で許可するまで確認も出さずに断り、一度断ると開き直すまで二度と確認しない。
+   * 設定が 'tap' なら、押した流れの中の要求だけを受け付ける。
+   */
+  const strictLocation = () => {
+    let denied = false;
+    window.__asked = [];
+    const watchPosition = (ok, fail) => {
+      const tapped = navigator.userActivation.isActive;
+      window.__asked.push(tapped);
+      const setting = JSON.parse(localStorage.getItem('test.iphoneSetting'));
+      if (denied || !(setting === 'on' || (setting === 'tap' && tapped))) {
+        denied = true;
+        setTimeout(() => fail({ code: 1, PERMISSION_DENIED: 1, message: 'User denied Geolocation' }));
+      } else setTimeout(() => ok({ timestamp: Date.now(), coords: { latitude: 35.3192, longitude: 139.5467, accuracy: 8, heading: null, speed: 0 } }), 50);
+      return 1;
+    };
+    Object.defineProperty(Navigator.prototype, 'geolocation', { configurable: true, value: { watchPosition, clearWatch() {} } });
+  };
+
+  scenario('位置情報: 断られたら直し方を見て、直したら使える', async (open) => {
+    const { page } = await open({ locationAllowed: false, init: strictLocation });
+    const turnOn = page.getByRole('button', { name: '現在地をオンにする' });
+    await turnOn.waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__asked), [], '押す前に許可を求めない');
+    await page.waitForTimeout(800);
+    await shot(page, '40-location-off');
+    await turnOn.click();
+    await page.getByRole('dialog', { name: '現在地の直し方' }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__asked), [true], '押した流れの中で頼む');
+    await page.waitForTimeout(300);
+    await shot(page, '41-location-help');
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '現在地が使えないとき' }).click();
+    await page.evaluate(() => localStorage.setItem('test.iphoneSetting', '"on"'));
+    await page.getByRole('button', { name: '直したので、もう一度' }).click();
+    await turnOn.click();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal(await turnOn.count(), 0);
+    await page.reload();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal((await page.evaluate(() => window.__asked)).length, 1, '次からは起動と同時に測る');
+  });
+
+  scenario('位置情報: 押したときしか受け付けないiPhoneでも使える', async (open) => {
+    const { page } = await open({ storage: { 'test.iphoneSetting': 'tap' }, init: strictLocation });
+    const turnOn = page.getByRole('button', { name: '現在地をオンにする' });
+    const asked = () => page.evaluate(() => window.__asked);
+    await turnOn.waitFor();
+    assert.deepEqual(await asked(), [false], '前に許可されているので、起動と同時に頼む');
+    await turnOn.click(); // 断られたページは開き直すまで頼めないので、ここで開き直す
+    await eventually(async () => (await asked().catch(() => null))?.length === 0, '開き直す');
+    await turnOn.click();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    await page.reload();
+    await turnOn.waitFor();
+    assert.deepEqual(await asked(), [], '次からは起動時に頼まず、ボタンを待つ');
+    await turnOn.click();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal(await page.getByRole('dialog').count(), 0, '直し方の案内は出さない');
+  });
+
+  scenario('位置情報: 返事が来ないままなら、直し方を案内する', async (open) => {
+    const { page } = await open({
+      locationAllowed: false,
+      init: () => {
+        const real = window.setTimeout;
+        window.setTimeout = (run, ms, ...rest) => real(run, ms === 30_000 ? 300 : ms, ...rest);
+        Object.defineProperty(Navigator.prototype, 'geolocation', { value: { watchPosition: () => 1, clearWatch() {} } });
+      },
+    });
+    await page.getByRole('button', { name: '現在地をオンにする' }).click();
+    await page.getByRole('button', { name: '現在地が使えないとき' }).click();
+    await page.getByRole('dialog', { name: '現在地の直し方' }).waitFor();
+  });
+
+  scenario('位置情報が使えなくても、行き先は選べる', async (open) => {
+    const { page } = await open({ settings: GOOGLE, geolocation: null });
+    await page.getByRole('button', { name: '現在地をオンにする' }).waitFor();
+    await askFirstSuggestion(page);
+    await page.locator('.place').nth(2).waitFor();
+    assert.equal(await page.getByText('所要時間は不明').count(), 3);
+    assert.equal(await page.locator('.place a.nav-button').count(), 3, '時間が出なくてもナビは始められる');
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByText('現在地がわかると、道のりが出ます').waitFor();
+  });
+
+  scenario('ホーム画面から開くと、画面の下まで使う', async (open) => {
+    const { page } = await open({ homeScreen: true, screen: { viewport: { width: 393, height: 793 }, insets: { top: 59, bottom: 34, left: 0, right: 0 } } });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    const box = (selector) => page.locator(selector).first().evaluate((e) => e.getBoundingClientRect().toJSON());
+    assert.equal((await box('.app')).bottom, 793, '広がる前も、見えている範囲に収まる');
+    const before = await box('.map-card');
+    await page.mouse.move(200, 700);
+    await page.mouse.wheel(0, 300);
+    assert.equal(await page.evaluate(() => window.scrollY), 0, '画面ごとずれない');
+    await page.setViewportSize({ width: 393, height: 852 }); // iPhone が画面の下まで広げた
+    await eventually(async () => (await box('.app')).bottom === 852, '下まで広がる');
+    assert.equal((await box('.deck')).bottom, 852);
+    assert.ok((await box('.deck-buttons')).bottom <= 852 - 24, '下端の線にボタンが重ならない');
+    assert.equal((await box('.map-card')).height, before.height + 59, '増えた分は地図に使う');
+    assert.equal((await box('.nav')).top, 0, '時計の後ろも色を塗る');
+    assert.ok((await box('.search-pill')).top >= 97, 'iPhone が上端に重ねるぼかし（96まで）の下から始まる');
+    await page.waitForTimeout(1200);
+    await shot(page, '42-home-screen');
+    await page.getByRole('button', { name: 'プレイリスト', exact: true }).click();
+    assert.ok((await box('.map-card')).top >= 97, 'ほかの画面を開いても、地図がぼかしに隠れない');
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await eventually(async () => (await box('.sheet')).bottom === 852, '設定も下まで広がる');
+    assert.ok((await box('.sheet-head h1')).top >= 97, '設定の見出しもぼかしに隠れない');
+  });
+
+  scenario('圏外でも起動し、電波が戻ると地図が出る', async (open) => {
+    const { page, context, map } = await open();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    map.tilesDown = true;
+    await context.setOffline(true); // 1回目の起動だけで、地図の部品まで保存できている
+    await page.reload();
+    await page.locator('.map-host canvas').waitFor();
+    await page.getByRole('button', { name: 'Claudeに聞く' }).waitFor();
+    const note = page.getByText('電波が弱いため、地図を表示できません');
+    await note.waitFor();
+    await shot(page, '43-offline');
+    map.tilesDown = false;
+    await context.setOffline(false);
+    await page.getByText('Night Drive').waitFor();
+    await page.locator('.me').waitFor({ state: 'attached', timeout: 12_000 });
+    await note.waitFor({ state: 'detached' });
+  });
+
+  scenario('Google: 圏外でも起動し、電波が戻ると地図が出る', async (open) => {
+    const { page, context } = await open({ settings: GOOGLE });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await context.setOffline(true);
+    await page.reload();
+    await page.getByText('地図を読み込めません').waitFor();
+    await page.getByRole('button', { name: 'Claudeに聞く' }).waitFor();
+    await context.setOffline(false);
+    await page.locator('.me').waitFor({ state: 'attached', timeout: 12_000 });
+    await page.getByText('Night Drive').waitFor();
+  });
+
+  scenario('はじめて開いたとき', async (open) => {
+    const { page } = await open({ settings: null, tokens: null, locationAllowed: false });
+    await page.getByText('まずホーム画面に追加').waitFor();
+    await shot(page, '44-first-run');
+    await page.getByRole('button', { name: 'Safariのまま使う' }).click();
+    await page.getByRole('button', { name: '現在地をオンにする' }).click(); // キーがなくても、すぐ地図を使える
+    await page.locator('.me').waitFor({ state: 'attached' });
+    await page.getByText('Spotifyとつなぐ').waitFor();
+    await page.reload();
+    await page.locator('.me').waitFor({ state: 'attached' });
+    assert.equal(await page.getByText('まずホーム画面に追加').count(), 0, '1度閉じたら出さない');
+    await page.getByRole('button', { name: '設定する' }).click();
+    await page.getByRole('heading', { name: '設定', exact: true }).waitFor();
+    assert.ok((await page.locator('#set-spotify').boundingBox()).y < 200, 'Spotify の説明を開く');
+    await page.waitForTimeout(300);
+    await shot(page, '45-settings-spotify');
+  });
+
+  scenario('設定が入っているとき', async (open) => {
+    const { page } = await open();
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await page.getByText('連動中').waitFor();
+    assert.equal(await page.getByText('sk-ant-fake').count(), 0, 'キー全体は表示しない');
+    await page.waitForTimeout(300);
+    await shot(page, '46-settings');
+    for (const name of ['OpenStreetMap contributors', 'OpenFreeMap', 'OpenMapTiles', 'Overture Maps', 'Nominatimの利用の決まり'])
+      assert.equal(await page.getByRole('dialog').getByRole('link', { name }).count(), 1, `${name} の表示`);
+    await page.getByRole('radio', { name: '使わない' }).click();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drive-deck.settings')).tolls), false);
+    await page.locator('#set-claude').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, '47-settings-end');
+  });
+
+  scenario('文字を打つ間も、入力欄がキーボードに隠れない', async (open) => {
+    const { page } = await open({ settings: GOOGLE });
+    await askFirstSuggestion(page);
+    await page.locator('.place').nth(2).waitFor();
+    const showKeyboard = (height) =>
+      page.evaluate((h) => {
+        Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => h });
+        window.visualViewport.dispatchEvent(new Event('resize'));
+      }, height);
+    await page.getByRole('textbox', { name: 'Claudeへの質問' }).focus();
+    await showKeyboard(516);
+    await page.waitForTimeout(500);
+    await shot(page, '48-keyboard');
+    const visible = async (locator) => {
+      const input = await locator.boundingBox();
+      assert.ok(input.y > 0 && input.y + input.height <= 516, `入力欄が見えている（下端 ${input.y + input.height}px）`);
+    };
+    await visible(page.getByRole('textbox', { name: 'Claudeへの質問' }));
+    await showKeyboard(852);
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByRole('button', { name: '曲を検索' }).click();
+    await showKeyboard(516);
+    await visible(page.getByRole('searchbox', { name: '曲を検索' }));
+    await page.waitForTimeout(300);
+    await shot(page, '49-keyboard-music');
+  });
+
+  for (const [name, screen, picture] of [
+    ['横向き', LANDSCAPE, '50-landscape'],
+    ['小さいiPhone', SMALL, '52-small'],
+  ]) {
+    scenario(`${name}: 最初の画面と、Claudeの答え`, async (open) => {
+      const { page } = await open({ settings: GOOGLE, screen });
+      await page.getByText('Night Drive').waitFor();
+      await askFirstSuggestion(page);
+      await page.locator('.place').nth(2).waitFor();
+      await page.waitForTimeout(1200);
+      await shot(page, `${picture}-claude`);
+      const place = await page.locator('.place').first().boundingBox();
+      assert.ok(place.x >= 0 && place.x + place.width <= screen.viewport.width);
+      assert.ok(await page.getByRole('textbox', { name: 'Claudeへの質問' }).isVisible());
+      await page.getByRole('button', { name: '閉じる' }).click();
+      await page.locator('.nav--preview a.nav-button').waitFor();
+      const start = await page.locator('.nav--preview a.nav-button').boundingBox();
+      assert.ok(start.y + start.height <= screen.viewport.height, '「ナビ開始」が見えている');
+    });
+  }
+}

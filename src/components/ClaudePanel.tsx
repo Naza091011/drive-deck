@@ -3,13 +3,14 @@ import { ask, chat, resetChat, stopAsking, warmUpClaude, type Entry, type Part }
 import { buildAppPrompt, claudeAppUrl } from '../lib/claude-app';
 import { formatDistance, formatDuration } from '../lib/format';
 import { useGeo } from '../lib/geo';
+import { placeKey } from '../lib/places';
 import { useSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import { showToast } from '../lib/toast';
 import { isSame, select, useTrip, type Destination } from '../lib/trip';
-import { ChevronDownIcon, ChevronUpIcon, DotStar, SendIcon, StopIcon } from './Icons';
+import { ChevronDownIcon, DotStar, SendIcon, StopIcon } from './Icons';
 import { LocationButton } from './Location';
-import { NavButton } from './NavButton';
+import { StartButton } from './NavButton';
 
 const SUGGESTIONS = [
   'おすすめのドライブ先を教えて',
@@ -18,18 +19,6 @@ const SUGGESTIONS = [
   '近くでおいしいお昼ごはん',
   '休憩できる道の駅を探して',
 ];
-
-export function ClaudeBar({ onOpen }: { onOpen(): void }) {
-  const { entries, busy } = useStore(chat);
-  return (
-    <button type="button" className="claude-bar" onClick={onOpen}>
-      <ChevronUpIcon />
-      <DotStar className={busy ? 'is-thinking' : undefined} />
-      <strong>Claudeに聞く</strong>
-      <span>{busy ? '考えています' : (entries.at(-1)?.question ?? 'おすすめのドライブ先は？')}</span>
-    </button>
-  );
-}
 
 export function ClaudePanel(props: { onClose(): void; onSetup(): void; onLocationHelp(): void }) {
   const { onClose, onSetup, onLocationHelp } = props;
@@ -62,9 +51,9 @@ export function ClaudePanel(props: { onClose(): void; onSetup(): void; onLocatio
   };
 
   return (
-    <section className="card claude" aria-label="Claude">
-      <header>
-        <button type="button" className="claude-close" onClick={onClose} aria-label="閉じる">
+    <section className="panel claude" aria-label="Claude">
+      <header className="panel-head">
+        <button type="button" className="panel-close panel-close--named" onClick={onClose} aria-label="閉じる">
           <ChevronDownIcon />
           <DotStar className={busy ? 'is-thinking' : undefined} />
           <strong>Claude</strong>
@@ -76,7 +65,7 @@ export function ClaudePanel(props: { onClose(): void; onSetup(): void; onLocatio
         )}
       </header>
 
-      <div className="claude-body" ref={body}>
+      <div className="panel-body claude-body" ref={body}>
         {entries.length === 0 ? (
           <div className="suggestions">
             <h2>どこへ行きますか？</h2>
@@ -108,7 +97,7 @@ export function ClaudePanel(props: { onClose(): void; onSetup(): void; onLocatio
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="聞きたいことを入力（音声入力もOK）"
+          placeholder="聞きたいこと（音声入力もOK）"
           enterKeyHint="send"
           aria-label="Claudeへの質問"
         />
@@ -195,7 +184,7 @@ function PartView({ part }: { part: Part }) {
   return (
     <ol className="places">
       {part.places.map((place, i) => (
-        <PlaceRow key={`${place.placeId}-${i}`} place={place} number={part.places.length > 1 ? i + 1 : null} />
+        <PlaceRow key={`${placeKey(place)}-${i}`} place={place} number={part.places.length > 1 ? i + 1 : null} />
       ))}
     </ol>
   );
@@ -226,7 +215,7 @@ function PlaceRow({ place, number }: { place: Destination; number: number | null
         </span>
         {place.reason && <span className="place-reason">{place.reason}</span>}
       </button>
-      <NavButton target={place} small />
+      <StartButton target={place} small />
     </li>
   );
 }

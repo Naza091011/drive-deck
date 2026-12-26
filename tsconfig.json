@@ -15,5 +15,5 @@
     "types": ["google.maps", "vite/client"],
     "noEmit": true
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "node.d.ts"]
 }
