@@ -58,23 +58,35 @@ body {
   touch-action: manipulation;
 }
 
+#root {
+  min-height: 100%;
+  background: var(--surface);
+}
+
 /*
  * iPhone のホーム画面から開いたとき。上の余白（safe-area-inset-top）は、アイコンを追加した時期で変わる。
  * - 以前に追加したもの（余白あり）: 画面の高さが時計の分だけ短く扱われ、下に帯が残る。一番外側を 100vh にすると、下まで広がる。
- *   上端には iPhone がぼかしを重ねる。上から95pxまで続き、下ほど弱い。黒い帯の上では見えないので、
+ *   上端には iPhone が、ページの背景と同じ色のもやと、ぼかしを重ねる。上から95pxまで続き、下ほど弱い。
+ *   背景が白いと、黒い帯が灰色にかすむので、昼もページは黒として扱わせ、中身（#root）だけを白い画面にする。
  *   帯の中身は時計のすぐ下から始め、文字だけを --clear-t の分だけ下げて、ぼけない所（85px から下）に置く。
  * - 今のページから追加したもの（余白なし）: 時計は画面の外にあり、100vh はその分だけ長すぎる。
  */
 @media (display-mode: standalone), (display-mode: fullscreen) {
   :root {
+    color-scheme: dark;
     --safe-t: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px) * 10, 10px));
     --clear-t: min(env(safe-area-inset-top, 0px) * 10, 8px);
+  }
+
+  :root:not([data-theme='night']) #root {
+    color-scheme: light;
   }
 
   html,
   body {
     height: 100vh;
     overflow: hidden;
+    background: #000;
   }
 
   body {

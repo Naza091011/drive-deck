@@ -112,6 +112,10 @@ export default function ({ assert, eventually, scenario, shot, GOOGLE, OSM, LAND
     const pill = await box('.search-pill');
     assert.ok(pill.top >= 59 && pill.top <= 76, `時計のすぐ下から始まる（${pill.top}px）`);
     assert.ok((await box('.search-pill span')).top >= 83, 'iPhone が上端に重ねるぼかし（95pxまで、下ほど弱い）に、文字は隠れない');
+    /** iPhone は、上端（時計のまわり）に、ページの背景と同じ色のもやも重ねる。 */
+    const paint = (selector) => page.locator(selector).evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).colorScheme]);
+    assert.deepEqual([await paint('html'), await paint('body')], [['rgb(0, 0, 0)', 'dark'], ['rgb(0, 0, 0)', 'dark']], '昼も、時計のまわりが白くかすまない');
+    assert.deepEqual(await paint('#root'), ['rgb(255, 255, 255)', 'light'], '画面は、昼の白いまま');
     await page.waitForTimeout(1200);
     await shot(page, '42-home-screen');
     await page.getByRole('button', { name: 'プレイリスト', exact: true }).click();
