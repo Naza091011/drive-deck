@@ -67,7 +67,7 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
           {google ? (
             <>
               <p className="hint">
-                Googleの決まりで、曲がり角や信号の案内はこの画面に出せません。「ナビ開始」でGoogleマップのアプリが開きます。
+                Googleの決まりで、曲がり角や信号の案内はこの画面に出せません。「ナビ開始」でGoogleマップのアプリが開きます。走っている間も、地図は北が上のままです。
               </p>
               <ol>
                 <li>

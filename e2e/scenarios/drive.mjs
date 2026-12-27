@@ -158,6 +158,83 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     await page.getByRole('button', { name: '行き先を検索' }).waitFor();
   });
 
+  /** 地図の上から何割・左から何割の所に、車があるか */
+  const carIn = async (page) => {
+    const [me, box] = await Promise.all(['.me', '.map-card'].map((s) => page.locator(s).evaluate((e) => e.getBoundingClientRect().toJSON())));
+    return { across: (me.x - box.x) / box.width, down: (me.y - box.y) / box.height };
+  };
+  /** 地図のどの方角が上になっているか（度）。車と行き先の、画面での並び方から求める。 */
+  const upward = async (page, here) => {
+    const [me, pin] = await Promise.all(['.me', '.pin--selected'].map((s) => page.locator(s).evaluate((e) => e.getBoundingClientRect().toJSON())));
+    const north = (lat) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+    const angle = (right, up) => (Math.atan2(right, up) * 180) / Math.PI;
+    const real = angle(umihotaru.lng - here.lng, north(umihotaru.lat) - north(here.lat));
+    return (real - angle(pin.x - me.x, me.y - pin.y) + 720) % 360;
+  };
+  const turned = (page, at, degrees, message) =>
+    eventually(async () => Math.abs(((((await upward(page, at)) - degrees + 540) % 360) + 360) % 360 - 180) < 4, message);
+
+  scenario('地図: 案内していなくても、走り出すと進む向きが上になる', async (open) => {
+    const start = umihotaru.at(0, { speed: 0 });
+    const { page, move } = await open({ gps: start, storage: trip(null) });
+    const button = page.getByRole('button', { name: '現在地に戻る' });
+    const following = page.locator('.round--on[aria-label="現在地に戻る"]');
+    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await turned(page, start, 0, '行き先を選んだときは、北を上にして道のり全体を見せる');
+    await button.click();
+    await following.waitFor();
+    await eventually(async () => Math.abs((await carIn(page)).down - 0.5) < 0.02, '動くまでは、車を真ん中に置く');
+    await turned(page, start, 0, '動くまでは、北が上');
+
+    let at = start;
+    for (const m of [10, 20, 30, 40]) await move((at = umihotaru.at(m, { speed: 10 })));
+    await turned(page, at, at.heading, '進む向きが上になる');
+    await eventually(async () => Math.abs((await carIn(page)).down - 0.65) < 0.02, '先の道が広く見えるように、車を下に寄せる');
+    assert.ok(Math.abs((await carIn(page)).across - 0.5) < 0.02);
+    await page.waitForTimeout(400);
+    await shot(page, '09-heading-up');
+    await move({ ...at, speed: 0 });
+    await page.waitForTimeout(1200);
+    await turned(page, at, at.heading, '信号で止まっても、向きを戻さない');
+
+    await page.getByRole('button', { name: 'プレイリスト', exact: true }).click();
+    await page.locator('.music').waitFor();
+    await eventually(async () => Math.abs((await carIn(page)).down - 0.65) < 0.02, '小さい地図でも、車が同じ所に見える');
+    await page.locator('.panel-close').click();
+
+    // 指で動かしている間は、車を追わない
+    const box = await page.locator('.map-host').boundingBox();
+    await page.mouse.move(box.x + 200, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 120, box.y + 320, { steps: 6 });
+    await page.mouse.up();
+    await following.waitFor({ state: 'detached' });
+    const before = at.heading;
+    for (const m of [200, 215, 230]) await move((at = umihotaru.at(m, { speed: 10 })));
+    assert.ok(Math.abs(at.heading - before) > 60, '曲がった先にいる');
+    await page.waitForTimeout(800);
+    await turned(page, at, before, '自分で見ている間は、勝手に回らない');
+    await button.click();
+    await turned(page, at, at.heading, '「現在地に戻る」で、また進む向きが上になる');
+    await eventually(async () => Math.abs((await carIn(page)).down - 0.65) < 0.02, '車も元の所に戻る');
+
+    // 案内を始めて、やめる
+    await page.getByRole('button', { name: '海ほたるPAへナビ開始' }).click();
+    await page.locator('.cue').waitFor();
+    await page.getByRole('button', { name: 'プレイリスト', exact: true }).click();
+    await page.locator('.music').waitFor();
+    await eventually(async () => Math.abs((await carIn(page)).down - 0.71) < 0.03, '案内中の小さい地図でも、車が見える');
+    await page.locator('.panel-close').click();
+    await page.getByRole('button', { name: '終了' }).click();
+    await turned(page, at, 0, '案内をやめると、北を上にして道のり全体を見せる');
+    const [me, pin, map] = await Promise.all(['.me', '.pin--selected', '.map-card'].map((s) => page.locator(s).evaluate((e) => e.getBoundingClientRect().toJSON())));
+    const middle = ((me.y + pin.y) / 2 - map.y) / map.height;
+    assert.ok(middle > 0.4 && middle < 0.6, `道のりが、地図の真ん中に収まる（${middle.toFixed(2)}）`);
+    await page.getByRole('button', { name: '目的地を消す' }).click();
+    await following.waitFor();
+    await eventually(async () => Math.abs((await carIn(page)).down - 0.65) < 0.02, '行き先を消すと、車の所に戻る');
+  });
+
   scenario('案内: 車で行けない場所や、圏外のとき', async (open) => {
     const { page, map } = await open({
       gps: umihotaru.at(0, { speed: 0 }),

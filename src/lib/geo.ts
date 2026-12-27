@@ -81,7 +81,8 @@ function watch(atLaunch: boolean, onDenied?: () => void): void {
       clearTimeout(silence);
       refused = false;
       const speed = Math.max(0, coords.speed ?? 0);
-      const heading = coords.heading !== null && Number.isFinite(coords.heading) && speed > 1.5 ? coords.heading : null;
+      // 歩くより遅い間は、向きが定まらない
+      const heading = coords.heading !== null && Number.isFinite(coords.heading) && speed > 1 ? coords.heading : null;
       const fix: Fix = {
         lat: coords.latitude,
         lng: coords.longitude,

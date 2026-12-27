@@ -86,11 +86,15 @@ export const startTrack = (joined = false): Track => ({ progress: 0, joined, str
 /** 前に案内していた道の続き。閉じていた間に進んだ分は、最初の位置ですぐ追いつく。 */
 export const resumeTrack = (progress: number): Track => ({ progress, joined: true, strayed: 0, jumped: 1 });
 
+/** 道の判断に使える向き。切り返しなどの、ゆっくりした動きの向きは当てにしない。 */
+export const steadyHeading = ({ heading, speed }: Fix): number | null => (speed > 1.5 ? heading : null);
+
 /** 位置が届くたびに呼び、道のどこまで進んだかを更新する。 */
 export function advance(line: Line, track: Track, fix: Fix): Track {
   if (fix.accuracy > 120) return track; // トンネルの出口などの大まかな測位では判断しない
   const slack = Math.min(fix.accuracy, 40);
-  const agrees = (spot: Spot) => fix.heading === null || angleBetween(fix.heading, spot.bearing) < 100;
+  const heading = steadyHeading(fix);
+  const agrees = (spot: Spot) => heading === null || angleBetween(heading, spot.bearing) < 100;
 
   const ahead = nearest(line, fix, track.progress - 80, track.progress + 600);
   if (ahead && ahead.away <= ON_LINE_M + slack / 2) {
@@ -103,7 +107,7 @@ export function advance(line: Line, track: Track, fix: Fix): Track {
   // 長いトンネルを抜けたときや、近道をして先の道に戻ったとき
   const rejoined = nearest(line, fix, track.progress);
   // 出発前に止まっている間は、近くを通る先の道と取り違えないように、走り出して向きがわかるまで待つ
-  const known = track.joined || fix.heading !== null;
+  const known = track.joined || heading !== null;
   if (known && rejoined && rejoined.away <= ON_LINE_M && agrees(rejoined)) {
     if (track.jumped < 1) return { ...track, jumped: track.jumped + 1 };
     return { progress: rejoined.at, joined: true, strayed: 0, jumped: 0 };

@@ -5,7 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import { useDrive } from '../lib/drive';
 import { getGeo, lastKnownPosition, useGeo, type LatLng } from '../lib/geo';
-import { CarView } from '../lib/osm/camera';
+import { CarView, ZOOM } from '../lib/osm/camera';
 import { numberedLights } from '../lib/osm/guidance';
 import { supplyImages } from '../lib/osm/images';
 import { labelOf } from '../lib/osm/search';
@@ -19,7 +19,6 @@ import type { MapViewProps } from './MapCard';
 setWorkerUrl(workerUrl);
 
 const TOKYO: LatLng = { lat: 35.6812, lng: 139.7671 };
-const ZOOM = 15.3;
 /** 車の近くの線だけを細かく書き換え、残りは時々しか触らない */
 const NEAR_M = 3_000;
 
@@ -83,6 +82,7 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
     for (const name of ['mouseup', 'touchend', 'touchcancel'] as const) instance.on(name, touch(false));
     instance.on('dragstart', drag);
     instance.on('zoomstart', drag);
+    instance.on('resize', () => car.current?.start()); // 止まっていても、新しい大きさに合わせて車を置き直す
 
     instance.on('click', ({ point, lngLat }) => {
       if (latest.current.compact || latest.current.driving) return;
@@ -175,27 +175,14 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
     }
     car.current.following = follow;
     car.current.update(fix, drive);
-    if (follow && !drive && !map.isMoving() && !car.current.touched) map.easeTo({ center: [fix.lng, fix.lat], duration: 900, easing: (t) => t });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selected は最初の1回だけ見る
   }, [map, fix, drive, follow]);
 
-  /* 「現在地に戻る」と、ナビを始めたとき・やめたとき */
+  /* 「現在地に戻る」・行き先を消したとき・ナビを始めたときとやめたとき */
   useEffect(() => {
-    if (!map) return;
-    const here = getGeo().fix;
-    car.current?.snap();
-    if (!here || drivingSince) return;
-    if (selected && recenter === 0) return; // 行き先を選んだときの全体表示を優先する
-    map.easeTo({
-      center: [here.lng, here.lat],
-      zoom: ZOOM,
-      bearing: 0,
-      pitch: 0,
-      padding: { top: 0, bottom: 0, left: 0, right: 0 },
-      duration: 600,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 押したときと、案内の始まりと終わりだけ
-  }, [map, recenter, drivingSince]);
+    if (drivingSince) car.current?.snap();
+    else if (follow) car.current?.glide();
+  }, [map, recenter, drivingSince, follow]);
 
   /* 行き先のピン */
   const pins = candidates.length > 0 && !driving ? candidates : selected ? [selected] : [];
@@ -295,8 +282,15 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
 
   /* 見える範囲を合わせる。候補が出た直後は全体を、選んだ後はその道のりを映す。 */
   const shownPins = useRef('');
+  const fitted = useRef('');
   useEffect(() => {
-    if (!map || !selected || driving) return;
+    if (!map || !selected || driving) {
+      fitted.current = '';
+      return;
+    }
+    const subject = `${selectedKey} ${pinKey} ${!!path}`;
+    // 「現在地に戻る」を押した後は、音楽などの画面を開け閉めしても車を追い続ける
+    if (subject === fitted.current && latest.current.follow) return;
     const overview = compact && pins.length > 1 && shownPins.current !== pinKey;
     const timer = setTimeout(() => {
       const points: LatLng[] = overview ? [...pins] : [selected, ...(path ?? [])];
@@ -307,12 +301,14 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
       const side = Math.min(48, w * 0.12);
       map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], {
         padding: { top: Math.min(64, h * 0.24), bottom: Math.min(compact ? 36 : 76, h * 0.2), left: side, right: side },
+        absolutePadding: true, // 車を下に寄せていた余白を残さない
         maxZoom: 16,
         bearing: 0,
         pitch: 0,
         duration: 700,
       });
       onFollow(false);
+      fitted.current = subject;
       if (overview && path) shownPins.current = pinKey;
     }, 80); // 地図の大きさが変わり終わるのを待つ
     return () => clearTimeout(timer);

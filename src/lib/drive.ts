@@ -2,7 +2,7 @@ import { distanceM, getGeo, onGeo, type Fix } from './geo';
 import { nextCue, type Cue } from './osm/guidance';
 import { enrich } from './osm/lights';
 import { secondsAt, type Guide } from './osm/route';
-import { advance, isLost, resumeTrack, startTrack, type Track } from './osm/track';
+import { advance, isLost, resumeTrack, startTrack, steadyHeading, type Track } from './osm/track';
 import { recomputeRoute, type RouteInfo } from './places';
 import { createStore, storage, useStore } from './store';
 import { getTrip, isSame, onTrip, setRoute, type Destination } from './trip';
@@ -91,7 +91,7 @@ async function reroute(target: Destination, fix: Fix): Promise<void> {
   if (asking || Date.now() < restUntil || document.visibilityState !== 'visible') return;
   asking = true;
   try {
-    const route = await recomputeRoute(fix, fix.heading, target);
+    const route = await recomputeRoute(fix, steadyHeading(fix), target);
     failures = 0;
     // 待っている間に元の道へ戻っていたら、そのまま続ける
     if (store.get()?.searching && isSame(getTrip().selected, target)) setRoute(target, route);

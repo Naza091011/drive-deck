@@ -160,6 +160,14 @@ describe('道の上の位置', () => {
     expect(isLost(track)).toBe(true);
   });
 
+  it('切り返しなどのゆっくりした動きは、逆向きとみなさない', () => {
+    let track = drive(0, 3_000);
+    for (const at of [2_998, 2_997, 2_996, 2_995]) {
+      track = advance(line, track, { ...fix(at, { heading: (pointAt(line, at).bearing + 180) % 360 }), speed: 1.2 });
+    }
+    expect(isLost(track)).toBe(false);
+  });
+
   it('長いトンネルを抜けて遠くに現れたら、2回確かめて追いつく', () => {
     let track = drive(0, 9_000);
     track = advance(line, track, fix(12_000));
