@@ -1009,6 +1009,38 @@ a {
   background: var(--way);
 }
 
+/* 自分で付けたラベル（Google の地図。もう一方の地図では、images.ts が同じ印を描く） */
+.label-mark svg {
+  position: absolute;
+  inset: -14px;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--ink);
+  fill: var(--surface);
+}
+
+.label-mark span {
+  position: absolute;
+  top: 15px;
+  left: 0;
+  width: max-content;
+  max-width: 9em;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface), 0 0 3px var(--surface), 0 0 4px var(--surface);
+  transform: translateX(-50%);
+}
+
+.map-host--wide .label-mark span {
+  display: none;
+}
+
 /* ---------- 下の操作列 ---------- */
 
 .deck {
@@ -1737,6 +1769,49 @@ input::-webkit-search-cancel-button {
   background: var(--press);
 }
 
+.quick--labels {
+  margin-bottom: 20px;
+}
+
+.quick--labels button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 14px;
+  border: 2px solid var(--ink);
+  background: var(--surface);
+  line-height: 1.25;
+}
+
+.quick--labels svg,
+.results strong svg {
+  flex: none;
+}
+
+.quick--labels span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quick--labels b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.results + .quick {
+  margin-top: 20px;
+}
+
+.quick--labels small {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .search-hint {
   display: grid;
   gap: 8px;
@@ -1780,6 +1855,11 @@ input::-webkit-search-cancel-button {
 .results strong {
   font-size: 17px;
   line-height: 1.4;
+}
+
+.results strong svg {
+  margin-right: 6px;
+  vertical-align: -3px;
 }
 
 .results span,
@@ -1852,6 +1932,22 @@ input::-webkit-search-cancel-button {
 .setting > .primary,
 .setting > .ghost {
   justify-self: stretch;
+}
+
+.file-button {
+  position: relative;
+  cursor: pointer;
+}
+
+.file-button:focus-within {
+  outline: 3px solid var(--dim);
+  outline-offset: 2px;
+}
+
+.file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
 }
 
 .callout {

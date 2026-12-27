@@ -1,4 +1,5 @@
 import type { Map as MapLibre } from 'maplibre-gl';
+import { SHAPES } from '../labels';
 import { POI, WAY } from './style';
 
 /** 地図の上に出す小さな絵を、必要になったときに描く。 */
@@ -171,6 +172,25 @@ const poi = (mark: string, { ink, paper }: Colors): Picture => ({
   },
 });
 
+/** 自分で付けたラベルの印。施設の印とは、白と黒を逆にする。 */
+const mark = (kind: keyof typeof SHAPES, { ink, paper }: Colors): Picture => ({
+  width: 28,
+  height: 28,
+  draw(g, w, h) {
+    g.beginPath();
+    g.arc(w / 2, h / 2, w / 2 - 1.2, 0, Math.PI * 2);
+    g.fillStyle = ink;
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = paper;
+    g.stroke();
+    g.translate(w / 2 - 8, h / 2 - 8.3);
+    g.scale(16 / 24, 16 / 24);
+    g.fillStyle = paper;
+    g.fill(new Path2D(SHAPES[kind]), 'evenodd');
+  },
+});
+
 const arrowhead = ({ way }: Colors): Picture => ({
   width: 30,
   height: 26,
@@ -210,6 +230,8 @@ function pictureOf(id: string): Picture | null {
       return light(rest, family === 'turn', colors);
     case 'poi':
       return POI[rest] ? poi(POI[rest][0], colors) : null;
+    case 'label':
+      return mark(rest as keyof typeof SHAPES, colors);
     default:
       return null;
   }

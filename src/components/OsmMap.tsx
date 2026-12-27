@@ -5,6 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef, useState } from 'react';
 import { useDrive } from '../lib/drive';
 import { getGeo, lastKnownPosition, useGeo, type LatLng } from '../lib/geo';
+import { useLabels } from '../lib/labels';
 import { CarView, ZOOM } from '../lib/osm/camera';
 import { numberedLights } from '../lib/osm/guidance';
 import { supplyImages } from '../lib/osm/images';
@@ -29,6 +30,9 @@ const lineOf = (path: LatLng[]): Feature[] =>
     ? []
     : [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: path.map((p) => [p.lng, p.lat]) } }];
 
+/** 絵文字は、地図の上では塗りつぶした影になってしまう。 */
+const withoutEmoji = (text: string) => text.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f\u20e3]/gu, '').trim();
+
 /** OpenStreetMap の地図。曲がり角・信号・これから通る道を重ねて描く。 */
 export default function OsmMap({ compact, follow, onFollow, recenter, onReady, onBlank, onFail }: MapViewProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -39,8 +43,9 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
   const { selected, candidates, drivingSince } = useTrip();
   const drive = useDrive();
   const driving = drivingSince !== null;
-  const latest = useRef({ compact, driving, follow, onFollow });
-  latest.current = { compact, driving, follow, onFollow };
+  const labels = useLabels();
+  const latest = useRef({ compact, driving, follow, onFollow, labels });
+  latest.current = { compact, driving, follow, onFollow, labels };
 
   useEffect(() => {
     const start = getGeo().fix ?? lastKnownPosition() ?? TOKYO;
@@ -87,6 +92,9 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
     instance.on('click', ({ point, lngLat }) => {
       if (latest.current.compact || latest.current.driving) return;
       const around: [[number, number], [number, number]] = [[point.x - 16, point.y - 16], [point.x + 16, point.y + 16]];
+      const [mine] = instance.queryRenderedFeatures(around, { layers: ['label'] });
+      const label = mine && latest.current.labels[mine.properties.n];
+      if (label) return select(label);
       const hit = instance
         .queryRenderedFeatures(around, { layers: ['poi', 'junction'] })
         .find((f) => f.geometry.type === 'Point' && f.properties.name);
@@ -206,6 +214,21 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
     return () => markers.forEach((m) => m.remove());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 場所と選択が変わったときだけ作り直す
   }, [map, pinKey, selectedKey]);
+
+  /* 自分で付けたラベル。行き先にしたものは、ピンが立つので出さない。 */
+  useEffect(() => {
+    if (!map) return;
+    const pinned = pins.map(placeKey);
+    put(
+      'labels',
+      labels.flatMap((label, n) => {
+        const { name, kind = 'place', lat, lng } = label;
+        if (pinned.includes(placeKey(label))) return [];
+        return { type: 'Feature', properties: { n, name: withoutEmoji(name), kind, order: kind === 'place' ? 1 : 0 }, geometry: { type: 'Point', coordinates: [lng, lat] } };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, epoch, labels, pinKey]);
 
   /* 道の線。走っている間は、通り過ぎた所を消していく。 */
   const route = selected?.route;

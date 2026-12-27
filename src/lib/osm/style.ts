@@ -273,6 +273,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
       'route-near': empty,
       turn: empty,
       lights: empty,
+      labels: empty,
     },
     layers: [
       { id: 'land', type: 'background', paint: { 'background-color': c.land } },
@@ -459,6 +460,28 @@ export function mapStyle(theme: Theme): StyleSpecification {
           'icon-padding': 6,
         },
         paint: { 'text-color': '#ffffff' },
+      },
+      /* 自分で付けたラベル。印は必ず出し、名前は場所が空いていれば出す。 */
+      {
+        id: 'label',
+        type: 'symbol',
+        source: 'labels',
+        minzoom: 7,
+        layout: {
+          'icon-image': ['concat', `${theme}-label-`, ['get', 'kind']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 13, 1],
+          'icon-allow-overlap': true,
+          'text-field': ['step', ['zoom'], '', 9, ['get', 'name']],
+          'text-font': bold,
+          'text-size': 13.5,
+          'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+          'text-radial-offset': 1.15,
+          'text-justify': 'auto',
+          'text-max-width': 9,
+          'text-optional': true,
+          'symbol-sort-key': ['get', 'order'],
+        },
+        paint: { ...words, 'text-halo-width': 2.2 },
       },
       {
         id: 'lights',

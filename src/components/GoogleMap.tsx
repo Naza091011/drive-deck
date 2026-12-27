@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getGeo, lastKnownPosition, useGeo, type LatLng } from '../lib/geo';
 import { loadMaps, lookupPlace, mapOptions } from '../lib/google';
+import { shapeOf, useLabels } from '../lib/labels';
 import { addHtmlMarker, type HtmlMarker } from '../lib/marker';
 import { WAY } from '../lib/osm/style';
 import { placeKey } from '../lib/places';
@@ -130,6 +131,35 @@ export function GoogleMap({ compact, follow, onFollow, recenter, onReady }: MapV
     return () => markers.forEach((m) => m.remove());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 場所と選択が変わったときだけ作り直す
   }, [map, pinKey, selectedKey]);
+
+  /* 自分で付けたラベル。行き先にしたものは、ピンが立つので出さない。 */
+  const labels = useLabels();
+  const tappable = useRef(true);
+  tappable.current = !compact && !driving;
+  useEffect(() => {
+    if (!map) return;
+    const pinned = pins.map(placeKey);
+    const markers = labels
+      .filter((label) => !pinned.includes(placeKey(label)))
+      .map((label) => {
+        const element = document.createElement('button');
+        element.type = 'button';
+        element.className = 'label-mark';
+        element.innerHTML = `<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="${shapeOf(label)}"/></svg><span></span>`;
+        element.querySelector('span')!.textContent = label.name;
+        element.addEventListener('click', () => tappable.current && select(label));
+        return addHtmlMarker(map, element, label, { interactive: true });
+      });
+    // 広く見ているときは名前が重なり合うので、印だけにする
+    const hideNames = () => host.current?.classList.toggle('map-host--wide', map.getZoom()! < 13);
+    hideNames();
+    const listener = map.addListener('zoom_changed', hideNames);
+    return () => {
+      listener.remove();
+      markers.forEach((m) => m.remove());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, labels, pinKey]);
 
   /* ルートの線 */
   const path = selected?.route?.path;

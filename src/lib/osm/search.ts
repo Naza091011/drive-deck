@@ -118,7 +118,8 @@ export function reword(query: string): string {
 }
 
 const tidy = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
-const key = (text: string) => tidy(text).replace(/[\s・\-ー]/g, '').replace(/ノ|の/g, '').toLowerCase();
+/** 表記の揺れ（全角と半角・空白・「の」など）をならした、比べるための名前 */
+export const key = (text: string) => tidy(text).replace(/[\s・\-ー]/g, '').replace(/ノ|の/g, '').toLowerCase();
 
 /** 目的地にしても役に立たないもの（歩道・線路・バス停など） */
 function usefulness({ category, type }: ApiPlace): number {

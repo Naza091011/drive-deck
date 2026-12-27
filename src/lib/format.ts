@@ -23,3 +23,11 @@ export function formatTrackTime(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+
+/** 「日本、〒248-0005 神奈川県鎌倉市…」→「神奈川県鎌倉市…」 */
+export const formatAddress = (text: string): string =>
+  text
+    .replace(/^日本、\s*/, '')
+    .replace(/^〒\d{3}-\d{4}\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();

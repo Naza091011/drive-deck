@@ -1,20 +1,48 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { formatDistance } from '../lib/format';
-import { distanceM, useGeo } from '../lib/geo';
+import { distanceM, getGeo, useGeo } from '../lib/geo';
+import { arrange, findLabels, useLabels, type Label } from '../lib/labels';
 import { placeKey, searchPlaces, type Place } from '../lib/places';
 import { useSettings } from '../lib/settings';
 import { select } from '../lib/trip';
-import { CloseIcon, SearchIcon } from './Icons';
+import { CloseIcon, LabelIcon, SearchIcon } from './Icons';
 
 const QUICK = ['ガソリンスタンド', '駐車場', 'コンビニ', '道の駅', 'カフェ', 'ラーメン', '温泉', 'EV充電'];
+/** 最初の画面に並べるラベルの数。残りは「すべてのラベル」で開く。 */
+const FIRST = 6;
 
-type Result = { kind: 'idle' } | { kind: 'searching' } | { kind: 'done'; places: Place[] } | { kind: 'failed' };
+type Result = { kind: 'idle' } | { kind: 'labels' } | { kind: 'searching' } | { kind: 'done'; places: Place[] } | { kind: 'failed' };
 
-export function SearchSheet({ onClose }: { onClose(): void }) {
+export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels(): void }) {
   const { fix } = useGeo();
   const { engine } = useSettings();
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<Result>({ kind: 'idle' });
+  const saved = useLabels();
+  // 押そうとしたときに入れ替わらないよう、開いた場所からの近い順のままにする
+  const labels = useMemo(() => arrange(saved, getGeo().fix), [saved]);
+  const found = query.trim() ? findLabels(labels, query) : result.kind === 'labels' ? labels : [];
+  const first = labels.length > FIRST ? labels.slice(0, FIRST - 1) : labels;
+
+  const choose = (place: Place) => {
+    select(place);
+    onClose();
+  };
+  const row = (place: Place, label?: Label) => (
+    <li key={`${place.name} ${placeKey(place)}`}>
+      <button type="button" onClick={() => choose(place)}>
+        <strong>
+          {label && <LabelIcon of={label} />}
+          {place.name}
+        </strong>
+        <span>
+          {fix && <b>{formatDistance(distanceM(fix, place))}</b>}
+          {[place.category, place.rating && `★${place.rating.toFixed(1)}`].filter(Boolean).join(' ・ ')}
+        </span>
+        {place.address && <small>{place.address}</small>}
+      </button>
+    </li>
+  );
 
   const run = async (text: string) => {
     if (!text.trim()) return;
@@ -53,6 +81,29 @@ export function SearchSheet({ onClose }: { onClose(): void }) {
       </form>
 
       <div className="sheet-body">
+        {found.length > 0 && (
+          <ul className="results" aria-label="ラベル">
+            {found.map((label) => row(label, label))}
+          </ul>
+        )}
+        {result.kind === 'idle' && found.length === 0 && labels.length > 0 && (
+          <div className="quick quick--labels">
+            {first.map((label) => (
+              <button type="button" key={`${label.name} ${placeKey(label)}`} onClick={() => choose(label)}>
+                <LabelIcon of={label} />
+                <span>
+                  <b>{label.name}</b>
+                  {fix && <small>{formatDistance(distanceM(fix, label))}</small>}
+                </span>
+              </button>
+            ))}
+            {labels.length > first.length && (
+              <button type="button" onClick={() => setResult({ kind: 'labels' })}>
+                すべてのラベル（{labels.length}）
+              </button>
+            )}
+          </div>
+        )}
         {result.kind === 'idle' && (
           <div className="quick">
             {QUICK.map((q) => (
@@ -73,28 +124,16 @@ export function SearchSheet({ onClose }: { onClose(): void }) {
             </button>
           </p>
         )}
-        {result.kind === 'done' && result.places.length === 0 && <p className="status">見つかりませんでした。別の言葉で試してください。</p>}
+        {result.kind === 'done' && result.places.length === 0 && found.length === 0 && <p className="status">見つかりませんでした。別の言葉で試してください。</p>}
         {result.kind === 'done' && (
           <ul className="results">
-            {result.places.map((place) => (
-              <li key={placeKey(place)}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    select(place);
-                    onClose();
-                  }}
-                >
-                  <strong>{place.name}</strong>
-                  <span>
-                    {fix && <b>{formatDistance(distanceM(fix, place))}</b>}
-                    {[place.category, place.rating && `★${place.rating.toFixed(1)}`].filter(Boolean).join(' ・ ')}
-                  </span>
-                  {place.address && <small>{place.address}</small>}
-                </button>
-              </li>
-            ))}
+            {result.places.map((place) => row(place))}
           </ul>
+        )}
+        {labels.length === 0 && result.kind === 'idle' && (
+          <button type="button" className="text-button" onClick={onLabels}>
+            Googleマップのラベルを取り込む
+          </button>
         )}
         {engine === 'osm' && (
           <p className="hint search-hint">

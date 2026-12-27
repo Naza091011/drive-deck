@@ -7,3 +7,7 @@ declare module 'node:fs' {
 declare module 'node:crypto' {
   export function createHash(kind: 'sha256'): { update(text: string): { digest(form: 'hex'): string } };
 }
+declare module 'node:zlib' {
+  export function crc32(data: Uint8Array): number;
+  export function deflateRawSync(data: Uint8Array): Uint8Array<ArrayBuffer>;
+}

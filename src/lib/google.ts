@@ -1,4 +1,5 @@
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+import { formatAddress } from './format';
 import type { LatLng } from './geo';
 import type { Place, RouteInfo } from './places';
 import { getSettings } from './settings';
@@ -92,7 +93,7 @@ function toPlace(p: google.maps.places.Place): Place | null {
   return {
     placeId: p.id,
     name: p.displayName || p.formattedAddress || '名称不明の場所',
-    address: p.formattedAddress?.replace(/^日本、\s*/, '').replace(/^〒\d{3}-\d{4}\s*/, '') || undefined,
+    address: formatAddress(p.formattedAddress ?? '') || undefined,
     category: p.primaryTypeDisplayName ?? undefined,
     rating: p.rating ?? undefined,
     ratingCount: p.userRatingCount ?? undefined,

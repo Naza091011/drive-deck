@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { isInstalled, isIOS } from '../lib/device';
 import { mapsStatus } from '../lib/google';
+import { EXPORT_PAGE, forgetLabels, LabelFileError, readLabels, saveLabels, useLabels, useLabelsDate } from '../lib/labels';
 import { forgetRoutes } from '../lib/places';
 import { cleanKey, updateSettings, useSettings, type Engine } from '../lib/settings';
 import {
@@ -17,12 +18,13 @@ import { showToast } from '../lib/toast';
 import { clearTrip, refreshRoute } from '../lib/trip';
 import { CloseIcon } from './Icons';
 
-export type SettingsSection = 'map' | 'spotify' | 'claude';
+export type SettingsSection = 'map' | 'labels' | 'spotify' | 'claude';
 
 export function SettingsSheet({ section, onClose }: { section: SettingsSection | null; onClose(): void }) {
   const settings = useSettings();
   const tokens = useStore(spotifyTokens);
   const maps = useStore(mapsStatus);
+  const labels = useLabels();
   const linked = tokens !== null && tokens.clientId === settings.spotifyClientId;
   const needsRelink = linked && !canBrowseLibrary(tokens);
   const google = settings.engine === 'google';
@@ -132,6 +134,10 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
             onChange={(theme) => updateSettings({ theme })}
           />
           <p className="hint">「自動」は、日が沈むと暗い色に変わります。</p>
+        </Section>
+
+        <Section id="labels" title="Googleマップのラベル" state={labels.length ? `${labels.length}件` : ''} ok>
+          <LabelSettings />
         </Section>
 
         <Section id="spotify" title="Spotify" state={needsRelink ? 'つなぎ直しが必要' : linked ? '連動中' : settings.spotifyClientId ? 'あと少し' : '未設定'} ok={linked && !needsRelink}>
@@ -252,6 +258,61 @@ const ExternalLink = ({ href, children }: { href: string; children: ReactNode })
     {children}
   </a>
 );
+
+function LabelSettings() {
+  const labels = useLabels();
+  const date = useLabelsDate();
+  const [state, setState] = useState<{ reading?: true; error?: string }>({});
+
+  const choose = async ({ currentTarget: input }: ChangeEvent<HTMLInputElement>) => {
+    const file = input.files?.[0];
+    if (!file) return;
+    setState({ reading: true });
+    try {
+      const { labels: found, skipped } = await readLabels(file);
+      saveLabels(found);
+      setState({});
+      showToast({ message: `ラベルを${found.length}件、取り込みました${skipped ? `。ほかの${skipped}件は、ファイルに場所が入っていませんでした` : ''}` });
+    } catch (error) {
+      console.warn('ラベルを読めません', error);
+      setState({ error: error instanceof LabelFileError ? error.message : 'ファイルを読み取れませんでした。もう一度ダウンロードしてから選んでください。' });
+    }
+    input.value = ''; // 同じファイルを選び直せるようにする
+  };
+
+  return (
+    <>
+      <p>
+        {date
+          ? `${new Date(date).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}に取り込みました。Googleマップでラベルを付け足したときは、同じ手順で新しいファイルを選ぶと、入れ替わります。`
+          : 'Googleマップで付けたラベル（自宅や友達の家など）を、地図と検索に出します。押すだけで行き先にできます。'}
+      </p>
+      <ol>
+        <li>
+          <ExternalLink href={EXPORT_PAGE}>Google データ エクスポート</ExternalLink>
+          を開き、「マップ」だけが選ばれているのを確かめて、下の「次のステップ」→「エクスポートを作成」を押す
+        </li>
+        <li>しばらくすると（ふつうは数分）メールが届くので、中のボタンからファイルをダウンロードする</li>
+        <li>「takeout-」で始まるそのファイルを、下のボタンで選ぶ（ZIPのままで大丈夫です）</li>
+      </ol>
+      {state.error && (
+        <p className="error" role="alert">
+          {state.error}
+        </p>
+      )}
+      <label className={labels.length ? 'ghost file-button' : 'primary file-button'}>
+        {state.reading ? '読み取っています…' : labels.length ? '新しいファイルを選ぶ' : 'ファイルを選ぶ'}
+        <input type="file" accept=".zip,.json,application/zip,application/json" onChange={(event) => void choose(event)} disabled={state.reading} />
+      </label>
+      {labels.length > 0 && (
+        <button type="button" className="ghost" onClick={forgetLabels}>
+          ラベルを消す
+        </button>
+      )}
+      <p className="hint">ファイルはこのiPhoneの中で読み取り、ラベルの名前・住所・場所だけを残します。行き先に選んだとき以外は、どこにも送りません。</p>
+    </>
+  );
+}
 
 function CopyBox({ text }: { text: string }) {
   return (

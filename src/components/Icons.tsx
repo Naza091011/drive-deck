@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react';
+import { shapeOf, type Label } from '../lib/labels';
 
 const line = {
   viewBox: '0 0 24 24',
@@ -19,6 +20,11 @@ export const SearchIcon = (p: P) => (
   <svg {...line} {...p}>
     <circle cx="10.5" cy="10.5" r="6.5" />
     <path d="m20 20-4.8-4.8" />
+  </svg>
+);
+export const LabelIcon = ({ of: label }: { of: Pick<Label, 'kind'> }) => (
+  <svg {...solid} width={20} height={20}>
+    <path fillRule="evenodd" d={shapeOf(label)} />
   </svg>
 );
 export const LocateIcon = (p: P) => (

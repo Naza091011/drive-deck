@@ -58,7 +58,7 @@ export function App() {
       ) : (
         <MusicPanel tab={panel.tab} onClose={closePanel} onSetup={() => settings('spotify')} />
       )}
-      {overlay?.name === 'search' && <SearchSheet onClose={close} />}
+      {overlay?.name === 'search' && <SearchSheet onClose={close} onLabels={() => settings('labels')} />}
       {overlay?.name === 'location' && <LocationHelp onClose={close} />}
       {overlay?.name === 'settings' && <SettingsSheet section={overlay.section} onClose={close} />}
       <ToastView />
