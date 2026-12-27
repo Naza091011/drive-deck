@@ -1,10 +1,13 @@
 import { distanceM, type LatLng } from '../geo';
 import type { Place } from '../places';
+import { farness, findPlaces, ranked, type Hit } from './find';
+import { key, tidy } from './key';
 import { inTurn } from './turns';
 
 /**
- * 場所の検索。どちらも無料で、キーはいらない。
- * - Nominatim（OpenStreetMap の公式の検索）: 名前・店・「地名 種類」。1秒に1回まで、打つたびの予測検索は禁止。
+ * 場所の検索。どれも無料で、キーはいらない。
+ * - アプリと一緒に公開している店と施設のデータ（find.ts）: どこにも送らないので、打っている間も探せる。
+ * - Nominatim（OpenStreetMap の公式の検索）: 手元のデータにない場所。1秒に1回まで、打つたびの予測検索は禁止。
  *   https://operations.osmfoundation.org/policies/nominatim/
  * - 国土地理院の住所検索: 番地まで入った住所
  */
@@ -84,6 +87,25 @@ const LABELS: Record<string, string> = {
   station: '駅',
   aerodrome: '空港',
   bus_stop: 'バス停',
+  school: '学校',
+  college: '専門学校',
+  university: '大学',
+  library: '図書館',
+  townhall: '役所',
+  courthouse: '裁判所',
+  fire_station: '消防署',
+  community_centre: '公民館・ホール',
+  events_venue: 'ホール',
+  arts_centre: 'ホール',
+  sports_centre: 'スポーツ施設',
+  marketplace: '市場',
+  hot_spring: '温泉',
+  bay: '湾',
+  cape: '岬',
+  waterfall: '滝',
+  saddle: '峠',
+  volcano: '山',
+  dam: 'ダム',
 };
 
 /** OpenStreetMap の分類名を日本語にする。 */
@@ -116,10 +138,6 @@ export function reword(query: string): string {
   if (SPARSE.test(query)) return query; // 「サービスエリア」だけなら、種類として探す
   return WORDINGS.reduce((text, [pattern, wording]) => text.replace(pattern, wording), query);
 }
-
-const tidy = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
-/** 表記の揺れ（全角と半角・空白・「の」など）をならした、比べるための名前 */
-export const key = (text: string) => tidy(text).replace(/[\s・\-ー]/g, '').replace(/ノ|の/g, '').toLowerCase();
 
 /** 目的地にしても役に立たないもの（歩道・線路・バス停など） */
 function usefulness({ category, type }: ApiPlace): number {
@@ -169,7 +187,7 @@ const point = ({ lat, lng }: LatLng) => `${lat.toFixed(4)},${lng.toFixed(4)}`;
 export function score(place: { name: string; importance: number; useful: number }, query: string, km: number): number {
   const [name, wanted] = [key(place.name), key(query)];
   const match = name === wanted || name === key(`${query}駅`) ? 1 : name.includes(wanted) ? 0.6 : 0.2;
-  return match + Math.max(0, place.importance) * 1.5 - 0.35 * Math.log10(1 + km / 2) - (1 - place.useful);
+  return match + Math.max(0, place.importance) * 1.5 - farness(km * 1000) - (1 - place.useful);
 }
 
 const looksLikeAddress = (query: string) => /[都道府県市区町村郡].*\d/.test(query);
@@ -186,34 +204,22 @@ async function byAddress(query: string): Promise<Place[]> {
   }));
 }
 
-/** 同じ場所が、建物と敷地のように2重に載っていることがある。 */
-function unique(places: Place[]): Place[] {
-  const kept: Place[] = [];
-  for (const place of places) {
-    if (!kept.some((k) => k.name === place.name && distanceM(k, place) < 300)) kept.push(place);
-  }
-  return kept;
-}
-
-export async function searchPlaces(raw: string, near: LatLng | null, limit: number): Promise<Place[]> {
-  const query = reword(tidy(raw));
-  if (looksLikeAddress(query)) {
-    const found = await byAddress(query).catch(() => []);
-    if (found.length > 0) return found.slice(0, limit);
-  }
-
-  const byDistance = (list: ApiPlace[]) => {
-    const places = list.filter((p) => usefulness(p) === 1).map(toPlace);
-    return near ? places.sort((a, b) => distanceM(near, a) - distanceM(near, b)) : places;
-  };
+/** Nominatim で探す。点数は find.ts のものと比べられる。 */
+async function askOpenStreetMap(query: string, near: LatLng | null): Promise<Hit[]> {
+  const byDistance = (list: ApiPlace[]): Hit[] =>
+    list
+      .filter((p) => usefulness(p) === 1)
+      .map((p) => {
+        const place = toPlace(p);
+        return { place, kind: p.type, match: 1, score: 1 - (near ? farness(distanceM(near, place)) : 0) };
+      });
   // 検索語に座標を付けると、10km ほどの範囲を近い順に返してくれる
   if (near && KINDS.test(query)) {
     const close = await ask(`${query} ${point(near)}`, { limit: '40' });
-    if (close.length > 0) return unique(byDistance(close)).slice(0, limit);
+    if (close.length > 0) return byDistance(close);
   }
   if (near && (SPARSE.test(query) || KINDS.test(query))) {
-    const wide = await ask(query, { limit: '40', viewbox: box(near, 1), bounded: '1' });
-    return unique(byDistance(wide)).slice(0, limit);
+    return byDistance(await ask(query, { limit: '40', viewbox: box(near, 1), bounded: '1' }));
   }
 
   // 「東京駅」は駅の中の通路が先に出てくるが、「東京 駅」なら駅そのものが出る
@@ -224,14 +230,50 @@ export async function searchPlaces(raw: string, near: LatLng | null, limit: numb
     ask(name, { limit: '20', ...around }),
     near && single ? ask(`${query} ${point(near)}`, { limit: '20' }).catch(() => []) : [],
   ]);
-  const ranked = [...far, ...close]
+  return [...far, ...close]
     .map((p) => ({ p, useful: usefulness(p) }))
     .filter(({ useful }) => useful > 0)
     .map(({ p, useful }) => {
       const place = toPlace(p);
       const km = near ? distanceM(near, place) / 1000 : 0;
-      return { place, score: score({ name: p.name, importance: p.importance, useful }, query, km) };
-    })
-    .sort((a, b) => b.score - a.score);
-  return unique(ranked.map((r) => r.place)).slice(0, limit);
+      return { place, kind: p.type, match: 0, score: score({ name: p.name, importance: p.importance, useful }, query, km) };
+    });
+}
+
+const placesOf = (hits: Hit[]) => hits.map((hit) => hit.place);
+
+/** 打っている間の候補。手元のデータだけで探す。 */
+export async function suggestPlaces(raw: string, near: LatLng | null, limit: number): Promise<Place[]> {
+  const text = tidy(raw).replace(/(?<=[ぁ-ゖー])[a-z]{1,2}$/, ''); // ローマ字入力の、かなになる前の文字
+  return text ? placesOf((await findPlaces(text, { near, limit })).hits) : [];
+}
+
+/**
+ * 場所を探す。手元のデータで名前がぴったり合えば、それをすぐ `onFirst` に渡し、
+ * OpenStreetMap の検索で見つかったものはその後ろに足す（押そうとしたときに並びが変わらないように）。
+ */
+export async function searchPlaces(raw: string, near: LatLng | null, limit: number, onFirst?: (places: Place[]) => void): Promise<Place[]> {
+  const query = reword(tidy(raw));
+  if (looksLikeAddress(query)) {
+    const found = await byAddress(query).catch(() => []);
+    if (found.length > 0) return found.slice(0, limit);
+  }
+
+  const own = await findPlaces(raw, { near, limit, thorough: true }).catch((error: unknown) => {
+    console.warn('店のデータを読めません', error);
+    return null;
+  });
+  if (own?.enough) return placesOf(own.hits);
+  const best = own?.hits[0]?.score ?? 0;
+  const first = own?.sure ? own.hits.filter((hit) => hit.score > best - 0.7) : [];
+  if (first.length > 0) onFirst?.(placesOf(first));
+
+  const others = await askOpenStreetMap(query, near).catch((error: unknown) => {
+    if (!own?.hits.length) throw error;
+    console.warn('OpenStreetMap で探せません', error);
+    return [];
+  });
+  if (first.length === 0) return placesOf(ranked([...(own?.hits ?? []), ...others], limit));
+  const all = ranked([...first.map((hit) => ({ ...hit, score: hit.score + 10 })), ...others], limit + 5);
+  return placesOf(all);
 }

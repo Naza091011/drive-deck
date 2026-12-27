@@ -195,7 +195,7 @@ async function runOne({ name, run }) {
 }
 
 const tools = { assert, dismissGoogleDialog, eventually, scenario, shot, GOOGLE, OSM, TOKENS, driveAdvisor, PORTRAIT, LANDSCAPE, SMALL };
-for (const file of ['drive', 'labels', 'music', 'google', 'claude', 'app']) (await import(`./scenarios/${file}.mjs`)).default(tools);
+for (const file of ['drive', 'shops', 'labels', 'music', 'google', 'claude', 'app']) (await import(`./scenarios/${file}.mjs`)).default(tools);
 
 // 場面ごとに独立しているので同時に進める。クリップボードだけは全体で1つなので、使う場面は1列に並べる。
 const drain = async (list) => {

@@ -1854,9 +1854,9 @@ input::-webkit-search-cancel-button {
   display: flex;
   flex-direction: column;
   width: 100%;
-  min-height: 70px;
+  min-height: 64px;
   justify-content: center;
-  padding: 10px 8px;
+  padding: 9px 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1874,14 +1874,21 @@ input::-webkit-search-cancel-button {
   vertical-align: -3px;
 }
 
-.results span,
-.results small {
+/* 距離・種類・住所は、入りきるなら1行に並べる */
+.results span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
   color: var(--dim);
   font-size: 13px;
 }
 
+.results small {
+  font-size: inherit;
+}
+
 .results b {
-  margin-right: 8px;
   color: var(--ink);
   font-size: 15px;
 }

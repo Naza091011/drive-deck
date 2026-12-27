@@ -1,11 +1,13 @@
 /*
  * 電波が弱い所でも起動して、案内を続けられるようにする。
- * 保存するのは、アプリの部品と、通った地域の信号のデータだけ。曲や会話は保存しない。
- * __FILES__ と __VERSION__ は、ビルドのときに vite.config.ts が書き込む。
+ * 保存するのは、アプリの部品と、通った地域の信号・店のデータだけ。曲や会話は保存しない。
+ * __FILES__・__VERSION__・__PLACES__ は、ビルドのときに vite.config.ts が書き込む。
  */
 const FILES = __FILES__;
 const APP = 'drive-deck-__VERSION__';
 const LIGHTS = 'drive-deck-lights';
+const PLACES = 'drive-deck-places-__PLACES__';
+const KEPT = [APP, LIGHTS, PLACES];
 
 self.addEventListener('install', (event) => {
   // 地図の部品はあとから読み込まれるので、起動に要るものと一緒に先に取っておく
@@ -18,7 +20,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== APP && key !== LIGHTS).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => !KEPT.includes(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -53,6 +55,12 @@ self.addEventListener('fetch', (event) => {
   // 中身が変わると名前も変わるファイルなので、一度取れば使い回せる。
   if (url.pathname.includes('/assets/')) {
     event.respondWith(saved(request).then((hit) => hit ?? fetchAndKeep(event, APP, request, request)));
+    return;
+  }
+
+  // 店のデータは、日付の付いたフォルダに入っていて中身が変わらない。
+  if (/\/places\/\d/.test(url.pathname)) {
+    event.respondWith(saved(request).then((hit) => hit ?? fetchAndKeep(event, PLACES, request, request)));
     return;
   }
 

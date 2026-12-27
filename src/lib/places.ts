@@ -1,7 +1,8 @@
 import { distanceM, type LatLng } from './geo';
 import * as google from './google';
+import { warmUp } from './osm/find';
 import type { Guide } from './osm/route';
-import { searchPlaces as searchOsm } from './osm/search';
+import { searchPlaces as searchOsm, suggestPlaces as suggestOsm } from './osm/search';
 import { requestRoute as requestOsmRoute } from './osm/valhalla';
 import { getSettings } from './settings';
 
@@ -33,9 +34,18 @@ export interface RouteInfo {
  */
 export const usesGoogle = (): boolean => getSettings().engine === 'google';
 
-/** 場所を探す。`near` は「このあたりを優先」という目安。 */
-export const searchPlaces = (query: string, near: LatLng | null, limit = 8): Promise<Place[]> =>
-  usesGoogle() ? google.searchPlaces(query, near, limit) : searchOsm(query, near, limit);
+/** 場所を探す。`near` は「このあたりを優先」という目安。先に見つかったものがあれば、`onFirst` に渡す。 */
+export const searchPlaces = (query: string, near: LatLng | null, limit = 8, onFirst?: (places: Place[]) => void): Promise<Place[]> =>
+  usesGoogle() ? google.searchPlaces(query, near, limit) : searchOsm(query, near, limit, onFirst);
+
+/** 打っている間の候補。Google の検索は回数に上限があるので、打つたびには使わない。 */
+export const suggestPlaces = (query: string, near: LatLng | null, limit = 8): Promise<Place[]> =>
+  usesGoogle() ? Promise.resolve([]) : suggestOsm(query, near, limit);
+
+/** 検索を開いたときに、使うデータを先に読んでおく。 */
+export const prepareSearch = (): void => {
+  if (!usesGoogle()) warmUp();
+};
 
 export const placeKey = (p: Place): string => p.placeId ?? `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
 

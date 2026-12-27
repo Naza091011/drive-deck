@@ -1,6 +1,6 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { SHAPES } from '../labels';
-import { POI, WAY } from './style';
+import { WAY } from './style';
 
 /** 地図の上に出す小さな絵を、必要になったときに描く。 */
 
@@ -191,6 +191,9 @@ const mark = (kind: keyof typeof SHAPES, { ink, paper }: Colors): Picture => ({
   },
 });
 
+/** 名前を置かせないための、何も描かない絵 */
+const gap: Picture = { width: 6, height: 6, draw() {} };
+
 const arrowhead = ({ way }: Colors): Picture => ({
   width: 30,
   height: 26,
@@ -229,7 +232,9 @@ function pictureOf(id: string): Picture | null {
     case 'turn':
       return light(rest, family === 'turn', colors);
     case 'poi':
-      return POI[rest] ? poi(POI[rest][0], colors) : null;
+      return poi(rest, colors);
+    case 'gap':
+      return gap;
     case 'label':
       return mark(rest as keyof typeof SHAPES, colors);
     default:

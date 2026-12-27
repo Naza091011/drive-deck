@@ -3,6 +3,8 @@
 車のホルダーに置いた iPhone で使う、ドライブ用の1画面アプリです。
 
 - **地図と案内** — 行き先を検索するか地図を押して「ナビ開始」。次に曲がる所を「**3つ目の信号を右**」「**左の入口から高速へ**」のように大きく出し、そこまでの信号には番号を付けて地図に並べます。道を外れると、新しい道を自動で探します。
+- **目印** — コンビニ・ガソリンスタンド・飲食店・学校・病院などの名前が地図に出ます。走っている間は、通る道沿いと曲がり角の店を先に出し、道の線には重ねません。
+- **検索** — 打っている途中から候補が出ます。「スタバ」のような呼び名、「かまくら」のような読み、「箱根 カフェ」のような地名と種類、番地までの住所で探せます。
 - **Google マップのラベル** — 自宅や友達の家など、Google マップで付けたラベルを取り込めます。地図に印と名前が出て、検索画面か地図の印を押すだけで行き先になります。
 - **Spotify** — 自分のプレイリストを開く、曲を検索する、止める・送る、がこの画面でできます。
 - **Claude** — 「おすすめのドライブ先を教えて」と聞くと、候補が地図とカードに並びます。カードの「ナビ開始」を押せば出発です。
@@ -44,17 +46,18 @@ Claude のキーがなくても使えます。その場合は、質問と現在�
 | --- | --- | --- |
 | 曲がる所・信号の数・車線 | この画面に出る | 出ない（「ナビ開始」で Google マップのアプリが開く） |
 | 渋滞 | わからない | わかる |
-| 場所の検索 | 名前・住所・種類で探せるが、店は少なめ | 多い |
+| 店と施設 | 全国およそ196万件。打っている途中から候補が出るが、新しい店は載っていないことがある | もっと多くて新しい |
 | 用意するもの | なし | [Maps Demo Key](https://mapsplatform.google.com/maps-demo-key/)（個人の Google アカウントで作成。無料・カード登録なし） |
-| 地図のもと | OpenStreetMap | Google |
+| 地図のもと | OpenStreetMap（店の名前は Overture Maps など） | Google |
 
 信号の案内つきの地図でも、行き先を選んだ後の「Googleマップで案内する」から、いつでも Google マップの案内に替えられます。
 
 ## 知っておくこと
 
 - **信号の数は目安です。** OpenStreetMap に載っていない信号は数えられないので、実際より少ないことがあります。距離・交差点の名前・標識も一緒に見て、いつも実際の信号と標識に従ってください。
+- **店の名前も目安です。** 無料で公開されているデータを集めたもので、閉店・移転した店が残っていたり、場所が少しずれていたりします。
 - **所要時間に渋滞は入りません**（信号の案内つきの地図）。声の案内もありません。
-- **送られるもの:** 道を計算するときは現在地と行き先が [FOSSGIS の Valhalla](https://valhalla1.openstreetmap.de/) に、検索するときは言葉と現在地が [Nominatim](https://nominatim.openstreetmap.org/) か[国土地理院](https://www.gsi.go.jp/)に送られます。地図の絵は [OpenFreeMap](https://openfreemap.org/) から届きます。
+- **送られるもの:** 道を計算するときは現在地と行き先が [FOSSGIS の Valhalla](https://valhalla1.openstreetmap.de/) に、番地までの住所は[国土地理院](https://www.gsi.go.jp/)に、手元のデータだけでは足りない検索は、言葉と現在地が [Nominatim](https://nominatim.openstreetmap.org/) に送られます。打っている間の候補は、アプリと一緒に置いてあるデータから iPhone の中で探すので、打った言葉はどこにも送りません。地図の絵は [OpenFreeMap](https://openfreemap.org/) から届きます。
 - **どれも寄付などで動く無料の公共サービスです。** 個人が使う範囲にとどめてください。検索には [Nominatim の利用の決まり](https://operations.osmfoundation.org/policies/nominatim/)があり、1秒に1回まで、打っている途中の自動検索は禁止、出典の表示が必要、まとまった量の検索も禁止です。アプリはこれを守るように作ってありますが、守らない使い方をすると止められます。大勢に配るなら、自分でサーバーを用意してください。
 - **取り込んだラベルは iPhone の中にだけ保存されます。** 残すのは名前・住所・場所だけで、行き先に選んだもの以外は、どこにも送りません。
 - **Google マップを無料のまま使うなら、Google Cloud で請求先（カード）を登録しないでください。** お試し用のキーは、地図・検索・ルート計算がそれぞれ1日100回まで。超えても翌日まで止まるだけで、請求はされません。
@@ -71,7 +74,8 @@ Claude のキーがなくても使えます。その場合は、質問と現在�
 | Spotify のログイン後、Safari に戻ってしまう | 表示されたコードをコピーし、Drive Deck の設定で「コードを貼り付け」を押す |
 | 曲を選んでも「Spotifyが起きていません」 | 「開く」で Spotify を開き、一度再生する |
 | 「このファイルに、ラベルは入っていませんでした」 | 書き出すときに「マップ」を選ぶ。名前の似た「マップ（マイプレイス）」はスター付きの場所とクチコミ、「保存済み」はリストで、ラベルは入っていない |
-| 店が見つからない | 地名を足す（「箱根 カフェ」）、住所で探す、または設定で Google マップに替える |
+| 店が見つからない | 名前の一部やひらがなで試す、地名を足す（「箱根 カフェ」）、住所で探す、または設定で Google マップに替える |
+| 地図に店の名前が出ない | 地図を大きくする（遠くから見ているときは、大きな施設だけが出ます）。電波が弱いと、店のデータが届くまで少なくなります |
 | 「電波が弱いため、地図を表示できません」 | 案内はそのまま続きます。電波が戻ると地図も出ます |
 | 「ナビ開始」で Google マップが開かない | 少し待つと出る「アプリで開く」を押す。次からはその方法になります（設定の「Googleマップの開き方」でも変更可） |
 | 「Googleのキーが使えません」 | キーを貼り直す。作った直後は、使えるまで数分かかることがあります |
@@ -91,18 +95,21 @@ npm run e2e     # iPhone の大きさで画面を操作するテスト。先に 
 | 場所 | 中身 |
 | --- | --- |
 | `src/components/` | 画面（地図、案内、音楽、Claude、検索、設定） |
-| `src/lib/osm/` | 信号の案内つきの地図。ルート計算（`valhalla.ts`）、信号を数える（`lights.ts`）、案内の言葉（`guidance.ts`）、道の上の位置（`track.ts`）、検索（`search.ts`） |
+| `src/lib/osm/` | 信号の案内つきの地図。ルート計算（`valhalla.ts`）、信号を数える（`lights.ts`）、案内の言葉（`guidance.ts`）、道の上の位置（`track.ts`）、検索（`search.ts`・`find.ts`）、店のデータ（`shops.ts`）、地図に出す店の名前（`landmarks.ts`） |
 | `src/lib/drive.ts` | 走行中の案内と、道を外れたときの引き直し |
 | `src/lib/labels.ts` / `zip.ts` | Google マップのラベルの取り込み / 書き出された ZIP の読み取り |
 | `src/lib/google.ts` / `nav.ts` | Google の地図・検索・ルート / Google マップを開くリンク |
 | `src/lib/spotify*.ts` | 再生の連動、ログイン、プレイリストと検索 |
 | `src/lib/claude.ts` | Claude への指示と、行き先を画面に出すツール |
 | `src/sw.js` | 電波のない所でも起動して、案内を続けるための保存 |
-| `scripts/lights.py` | 全国の信号と出入口のデータ（`public/lights/`）を作り直す。年に1度ほどで十分 |
+| `scripts/lights.py` | 全国の信号・出入口・駅などのデータを集める。年に1度ほどで十分 |
+| `scripts/places.py` / `chains.txt` | 全国の店と施設を集めて、名前と種類を整える / チェーン店の呼び名。年に1〜2度ほど |
+| `scripts/places.mjs` | 集めたものを、アプリが少しずつ読める形（`public/lights/`・`public/places/`）に詰める。上の2つの後に動かす |
 
 ## データと使用条件
 
 - 地図・道・信号・場所: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)（ODbL 1.0）。地図の絵は [OpenFreeMap](https://openfreemap.org/) と © [OpenMapTiles](https://www.openmaptiles.org/)
-- `public/lights/` は、[Overture Maps](https://overturemaps.org/) がまとめた OpenStreetMap のデータから作ったもので、[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) で使えます
+- `public/lights/` は、[Overture Maps](https://overturemaps.org/) がまとめた OpenStreetMap のデータと、OpenStreetMap に直接聞いたサービスエリア・道の駅・有名な神社や博物館などの一覧から作ったもので、[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) で使えます
+- 店と施設: [Overture Maps](https://overturemaps.org/) の places（Meta・Microsoft・Foursquare・AllThePlaces など。OpenStreetMap は含みません）。町の名前は [Geolonia 住所データ](https://github.com/geolonia/japanese-addresses)（CC BY 4.0）。くわしい条件は [`public/places/LICENSE.txt`](public/places/LICENSE.txt)
 - 住所の検索: [国土地理院](https://www.gsi.go.jp/)
 - 地図を描く部品: [MapLibre GL JS](https://maplibre.org/)（BSD 3-Clause）

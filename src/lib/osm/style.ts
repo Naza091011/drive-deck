@@ -96,75 +96,88 @@ function width(edge: number): Expression {
 
 const NAME: Expression = ['coalesce', ['get', 'name:ja'], ['get', 'name:nonlatin'], ['get', 'name'], ''];
 
-/** 目的地になる施設と、道の目印。値は [記号, 見えはじめるズーム]。 */
-export const POI: Record<string, [mark: string, zoom: number]> = {
-  convenience: ['コ', 15],
-  fuel: ['油', 14.5],
-  parking: ['P', 15.5],
-  toilets: ['WC', 15.5],
-  supermarket: ['ス', 15],
-  restaurant: ['食', 16],
-  fast_food: ['食', 16],
-  cafe: ['茶', 16],
-  lodging: ['宿', 15.5],
-  hospital: ['病', 14.5],
-  police: ['交', 15.5],
-  post: ['〒', 16],
-  school: ['文', 15.5],
-  shrine: ['神', 15],
-  temple: ['寺', 15],
-  attraction: ['名', 14],
-  museum: ['博', 14.5],
-  castle: ['城', 13.5],
-  park: ['園', 15],
-  bath: ['湯', 14.5],
-  viewpoint: ['展', 14],
-  services: ['休', 12],
-  station: ['駅', 13],
-  harbor: ['港', 14],
-};
+/** タイルから出す施設: [印, 見えはじめるズーム, タイルでの分類…]。前にあるものほど、先に場所を取る。 */
+type Spots = [mark: string, zoom: number, ...subclasses: string[]][];
 
-/** タイルの分類を、上の種類にまとめる。 */
-const poiKind: Expression = [
-  'match',
-  ['get', 'subclass'],
-  ['convenience'], 'convenience',
-  ['fuel', 'charging_station'], 'fuel',
-  ['parking'], 'parking',
-  ['toilets'], 'toilets',
-  ['supermarket', 'mall', 'department_store'], 'supermarket',
-  ['restaurant'], 'restaurant',
-  ['fast_food', 'food_court'], 'fast_food',
-  ['cafe'], 'cafe',
-  ['hotel', 'motel', 'guest_house', 'hostel', 'ryokan'], 'lodging',
-  ['hospital'], 'hospital',
-  ['police'], 'police',
-  ['post_office'], 'post',
-  ['school', 'college', 'university'], 'school',
-  ['attraction', 'theme_park', 'zoo', 'aquarium'], 'attraction',
-  ['museum', 'gallery'], 'museum',
-  ['castle'], 'castle',
-  ['park', 'garden'], 'park',
-  ['public_bath', 'spa'], 'bath',
-  ['viewpoint'], 'viewpoint',
-  ['services', 'rest_area'], 'services',
-  ['ferry_terminal', 'marina'], 'harbor',
-  ['shinto'], 'shrine',
-  ['buddhist'], 'temple',
-  ['station', 'halt'], 'station',
-  '',
+/** 遠くからでも目印になる、大きな施設。店の名前より先に場所を取る。 */
+const HUBS: Spots = [
+  ['休', 12, 'services', 'rest_area'],
+  ['駅', 13, 'station', 'halt', 'subway', 'tram_stop'],
+  ['城', 13.5, 'castle'],
+  ['病', 14.5, 'hospital'],
+  ['名', 14, 'attraction', 'theme_park'],
+  ['動', 14, 'zoo', 'aquarium'],
+  ['港', 14, 'ferry_terminal', 'marina'],
+  ['役', 14.5, 'townhall', 'courthouse'],
+  ['運', 14.5, 'stadium'],
+  ['文', 15, 'school', 'college', 'university'],
+  ['消', 15, 'fire_station'],
+  ['交', 15, 'police'],
+  ['博', 14.5, 'museum'],
+];
+const SPOTS: Spots = [
+  ['〒', 15.5, 'post_office'],
+  ['神', 15, 'shinto'],
+  ['寺', 15, 'buddhist'],
+  ['展', 14, 'viewpoint'],
+  ['園', 15, 'park'],
+  ['図', 15.5, 'library'],
+  ['博', 15.5, 'gallery'],
+];
+/** 目印にはならないので、走っている間は出さないもの */
+const STOPS: Spots = [
+  ['P', 15.5, 'parking'],
+  ['WC', 15.5, 'toilets'],
+];
+/** 店のデータ（landmarks.ts）を読めないときに、代わりに出すもの */
+const SHOPS: Spots = [
+  ['コ', 15, 'convenience'],
+  ['油', 14.5, 'fuel', 'charging_station'],
+  ['ス', 15, 'supermarket', 'mall', 'department_store'],
+  ['湯', 14.5, 'public_bath', 'spa'],
+  ['宿', 15.5, 'hotel', 'motel', 'guest_house', 'hostel', 'ryokan'],
+  ['食', 16, 'restaurant', 'fast_food', 'food_court'],
+  ['茶', 16, 'cafe'],
+];
+
+/** 印のまわりの、名前を出す位置。前にあるものから試す。 */
+const [BELOW, ABOVE, LEFT, RIGHT] = [['top', [0, 0.95]], ['bottom', [0, -0.95]], ['right', [-1, 0]], ['left', [1, 0]]];
+const AROUND: Expression = ['literal', [BELOW, ABOVE, RIGHT, LEFT].flat()];
+/** 道沿いの店の名前は、道と反対の側へ伸ばす。 */
+const AWAY = ['match', ['get', 'side'], 'left', ['literal', [LEFT, BELOW, ABOVE].flat()], ['literal', [RIGHT, BELOW, ABOVE].flat()]] as unknown as Expression;
+
+/** 施設の名前。学校は「〇〇市立」を省く。長すぎるものは途中まで。 */
+const SPOT_NAME = [
+  'let',
+  'name',
+  ['市立', '区立', '町立', '村立', '県立', '都立', '府立', '道立'].reduce<Expression>(
+    (rest, owner) => ['case', ['all', ['==', ['get', 'subclass'], 'school'], ['>', ['index-of', owner, NAME], 0]], ['slice', NAME, ['+', ['index-of', owner, NAME], 2]], rest],
+    NAME,
+  ),
+  ['case', ['>', ['length', ['var', 'name']], 18], ['concat', ['slice', ['var', 'name'], 0, 17], '…'], ['var', 'name']],
 ] as unknown as Expression;
 
-/** 走っている間も出す、道の目印。ほかの施設は道を見えにくくするので隠す。 */
-const LANDMARKS = ['convenience', 'fuel', 'fast_food', 'supermarket', 'station', 'services'];
+/** タイルの分類ごとに値を選ぶ。 */
+const bySubclass = (spots: Spots, value: (spot: Spots[number], i: number) => string | number, other: string | number): Expression =>
+  ['match', ['get', 'subclass'], ...spots.flatMap((spot, i) => [spot.slice(2), value(spot, i)]), other] as unknown as Expression;
+const visible = (spots: Spots): Expression => ['>=', ['zoom'], bySubclass(spots, ([, zoom]) => zoom, 99)];
+/** 道の駅は、店のデータにもある。 */
+const isRoadStop: Expression = ['in', '道の駅', NAME];
 
-export const poiFilter = (driving: boolean): Expression =>
-  [
-    'any',
-    ...Object.entries(POI)
-      .filter(([name]) => !driving || LANDMARKS.includes(name))
-      .map(([name, [, zoom]]) => ['all', ['==', poiKind, name], ['>=', ['zoom'], zoom]]),
-  ] as unknown as Expression;
+/** タイルから出す施設。`shops` は、店のデータを読めているかどうか。 */
+export const hubFilter = (shops: boolean): Expression => [
+  'all',
+  visible(HUBS),
+  ['any', ['!=', NAME, ''], ['==', ['get', 'subclass'], 'police']],
+  shops ? ['any', ['<', ['zoom'], 14], ['!', isRoadStop]] : true,
+];
+/** 名前がなければ、目印にならないもの */
+const NAMED = ['viewpoint', 'park', 'library', 'gallery'];
+export const poiFilter = (driving: boolean, shops: boolean): Expression => [
+  'all',
+  visible([...SPOTS, ...(driving ? [] : STOPS), ...(shops ? [] : SHOPS)]),
+  ['any', ['!=', NAME, ''], ['!', ['in', ['get', 'subclass'], ['literal', NAMED]]]],
+];
 
 export function mapStyle(theme: Theme): StyleSpecification {
   const c = theme === 'day' ? DAY : NIGHT;
@@ -216,6 +229,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
   });
   const words = { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 1.8 };
   const bold = ['Noto Sans Bold'];
+  const medium = ['Noto Sans Medium'];
   const regular = ['Noto Sans Regular'];
 
   const ref: Expression = ['get', 'route_1_ref'];
@@ -261,6 +275,30 @@ export function mapStyle(theme: Theme): StyleSpecification {
     paint: strong ? words : { ...words, 'text-color': c.dim },
   });
 
+  /** 印と名前。名前は空いている側に出し、どこも空いていなければ印ごと出さない。 */
+  const spots = (id: string, where: object, table: Spots | null, strong: boolean | Expression, anchors = AROUND): Layer => {
+    const name = table ? SPOT_NAME : (['get', 'name'] as Expression);
+    return {
+      id,
+      type: 'symbol',
+      ...where,
+      layout: {
+        'icon-image': ['concat', `${theme}-poi-`, table ? bySubclass(table, ([mark]) => mark, '') : ['get', 'mark']],
+        'text-field': name,
+        'text-font': typeof strong === 'boolean' ? (strong ? bold : medium) : ['case', strong, ['literal', bold], ['literal', medium]],
+        'text-size': typeof strong === 'boolean' ? 12.5 : ['case', strong, 13.5, 12.5],
+        'text-variable-anchor-offset': anchors,
+        'text-justify': 'auto',
+        // 短い名前と、あらかじめ2行に分けてある名前は、折り返さない
+        'text-max-width': ['case', ['any', ['<=', ['length', name], 10], ['in', '\n', name]], 20, 8.5],
+        'text-line-height': 1.1,
+        'symbol-sort-key': table ? bySubclass(table, (_, i) => i, 99) : ['get', 'order'],
+      },
+      paint: words,
+    } as unknown as Layer;
+  };
+  const tiles = (filter: Expression) => ({ source: 'tiles', 'source-layer': 'poi', minzoom: 12, filter });
+
   const empty = { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } };
   const routeWidth = (extra: number): Expression =>
     ['interpolate', ['exponential', 1.4], ['zoom'], 6, 4 + extra, 12, 6.5 + extra, 15, 10 + extra, 18, 19 + extra * 1.4] as unknown as Expression;
@@ -274,6 +312,8 @@ export function mapStyle(theme: Theme): StyleSpecification {
       turn: empty,
       lights: empty,
       labels: empty,
+      way: empty,
+      shops: empty,
     },
     layers: [
       { id: 'land', type: 'background', paint: { 'background-color': c.land } },
@@ -360,23 +400,9 @@ export function mapStyle(theme: Theme): StyleSpecification {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 3, 18, 11] },
       },
-      {
-        id: 'turn-head',
-        type: 'symbol',
-        source: 'turn',
-        filter: ['==', ['geometry-type'], 'Point'],
-        layout: {
-          'icon-image': `${theme}-arrowhead`,
-          'icon-size': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 0.45, 18, 1.4],
-          'icon-rotate': ['get', 'bearing'],
-          'icon-rotation-alignment': 'map',
-          'icon-pitch-alignment': 'map',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-        },
-      },
-
-      /* 名前 */
+      /* 名前。下に書いたものほど、先に場所を取る。 */
+      spots('poi', tiles(poiFilter(false, true)), [...SPOTS, ...STOPS, ...SHOPS], false),
+      spots('shop', { source: 'shops', minzoom: 14, filter: ['!', ['has', 'side']] }, null, ['get', 'strong']),
       {
         id: 'road-name',
         type: 'symbol',
@@ -410,35 +436,25 @@ export function mapStyle(theme: Theme): StyleSpecification {
         source: 'tiles',
         'source-layer': 'water_name',
         minzoom: 7,
+        filter: ['!', ['in', '防火', NAME]],
         layout: { 'text-field': NAME, 'text-font': regular, 'text-size': 13, 'text-max-width': 8 },
         paint: { ...words, 'text-color': c.waterText },
       },
-      {
-        id: 'poi',
-        type: 'symbol',
-        source: 'tiles',
-        'source-layer': 'poi',
-        minzoom: 12,
-        filter: poiFilter(false),
-        layout: {
-          'icon-image': ['concat', `${theme}-poi-`, poiKind],
-          'text-field': NAME,
-          'text-font': regular,
-          'text-size': 11.5,
-          'text-anchor': 'top',
-          'text-offset': [0, 0.95],
-          'text-max-width': 8,
-          'text-optional': true,
-          'symbol-sort-key': ['get', 'rank'],
-          'icon-padding': 4,
-        },
-        paint: { ...words, 'text-color': c.dim },
-      },
+      spots('hub', tiles(hubFilter(true)), HUBS, true),
+      spots('shop-way', { source: 'shops', minzoom: 14, filter: ['has', 'side'] }, null, ['get', 'strong'], AWAY),
       settlement('hamlet', ['quarter', 'neighbourhood', 'hamlet', 'isolated_dwelling', 'village'], 12, 13, 17, false),
       settlement('suburb', ['suburb', 'town_block'], 13.5, 11.5, 16, false),
       settlement('town', ['town', 'island'], 15, 8, 15, true),
       settlement('city', ['city'], ['interpolate', ['linear'], ['zoom'], 5, 12, 11, 19] as unknown as Expression, 4, 14, true),
       settlement('state', ['state', 'province'], 14, 4, 7, false),
+      // 道の線に名前が重ならないように、見えない絵を並べて場所をふさぐ
+      {
+        id: 'way-gap',
+        type: 'symbol',
+        source: 'way',
+        minzoom: 14,
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 10, 'icon-image': `${theme}-gap`, 'icon-allow-overlap': true, 'icon-padding': 0 },
+      },
       shield('kendo', ['JP:prefectural'], 12),
       shield('kokudo', ['JP:national', 'JP:NationalSpur'], 9.5),
       shield('kosoku', ['JP:national:expressway', '首都高速道路', '阪神高速道路', '名古屋高速道路', '福岡高速道路', '北九州高速道路', '広島高速道路'], 7),
@@ -460,6 +476,20 @@ export function mapStyle(theme: Theme): StyleSpecification {
           'icon-padding': 6,
         },
         paint: { 'text-color': '#ffffff' },
+      },
+      {
+        id: 'turn-head',
+        type: 'symbol',
+        source: 'turn',
+        filter: ['==', ['geometry-type'], 'Point'],
+        layout: {
+          'icon-image': `${theme}-arrowhead`,
+          'icon-size': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 0.45, 18, 1.4],
+          'icon-rotate': ['get', 'bearing'],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-allow-overlap': true,
+        },
       },
       /* 自分で付けたラベル。印は必ず出し、名前は場所が空いていれば出す。 */
       {
@@ -493,7 +523,6 @@ export function mapStyle(theme: Theme): StyleSpecification {
           'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.7, 16, 1],
           'icon-anchor': 'bottom',
           'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
           'symbol-sort-key': ['-', 0, ['get', 'n']],
         },
       },

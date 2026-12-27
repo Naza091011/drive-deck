@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import places from './src/lib/osm/shops.json' with { type: 'json' };
 
 /**
  * キーを扱うアプリなので、通信先を地図・経路と場所の検索・Spotify・Claude だけに絞る。
@@ -36,8 +37,11 @@ const offline = (): Plugin => ({
   generateBundle(_options, bundle) {
     const files = JSON.stringify(Object.keys(bundle).filter((name) => name.startsWith('assets/')).sort());
     const version = createHash('sha256').update(files).digest('hex').slice(0, 12);
-    const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8');
-    this.emitFile({ type: 'asset', fileName: 'sw.js', source: source.replace('__FILES__;', `${files};`).replace("-__VERSION__'", `-${version}'`) });
+    const source = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')
+      .replace('__FILES__;', `${files};`)
+      .replace("-__VERSION__'", `-${version}'`)
+      .replace("-__PLACES__'", `-${places.version}'`);
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source });
   },
 });
 

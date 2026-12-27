@@ -9,8 +9,9 @@ import { useLabels } from '../lib/labels';
 import { CarView, ZOOM } from '../lib/osm/camera';
 import { numberedLights } from '../lib/osm/guidance';
 import { supplyImages } from '../lib/osm/images';
+import { Landmarks } from '../lib/osm/landmarks';
 import { labelOf } from '../lib/osm/search';
-import { CREDIT, mapStyle, poiFilter, TILES } from '../lib/osm/style';
+import { CREDIT, hubFilter, mapStyle, poiFilter, TILES } from '../lib/osm/style';
 import { pointAt, slice, type Line } from '../lib/osm/track';
 import { placeKey } from '../lib/places';
 import { useTheme } from '../lib/theme';
@@ -38,6 +39,7 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
   const host = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibre | null>(null);
   const car = useRef<CarView | null>(null);
+  const landmarks = useRef<Landmarks | null>(null);
   const theme = useTheme();
   const { fix } = useGeo();
   const { selected, candidates, drivingSince } = useTrip();
@@ -95,8 +97,11 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
       const [mine] = instance.queryRenderedFeatures(around, { layers: ['label'] });
       const label = mine && latest.current.labels[mine.properties.n];
       if (label) return select(label);
+      const [shop] = instance.queryRenderedFeatures(around, { layers: ['shop-way', 'shop'] });
+      const place = shop && landmarks.current?.placeAt(shop.properties.n);
+      if (place) return select(place);
       const hit = instance
-        .queryRenderedFeatures(around, { layers: ['poi', 'junction'] })
+        .queryRenderedFeatures(around, { layers: ['junction', 'hub', 'poi'] })
         .find((f) => f.geometry.type === 'Point' && f.properties.name);
       if (hit?.geometry.type === 'Point') {
         const [lng, lat] = hit.geometry.coordinates as [number, number];
@@ -168,7 +173,17 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
     setEpoch((e) => e + 1);
   }, [map, theme]);
 
-  useEffect(() => void map?.setFilter('poi', poiFilter(driving)), [map, epoch, driving]);
+  /* 店と施設の名前。店のデータを読めない間は、地図のタイルに入っている店を出す。 */
+  const [shops, setShops] = useState(true);
+  useEffect(() => {
+    if (!map) return;
+    landmarks.current = new Landmarks(map, setShops);
+    return () => landmarks.current?.stop();
+  }, [map]);
+  useEffect(() => {
+    map?.setFilter('poi', poiFilter(driving, shops));
+    map?.setFilter('hub', hubFilter(shops));
+  }, [map, epoch, driving, shops]);
 
   /* 車 */
   useEffect(() => {
@@ -234,6 +249,12 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
   const route = selected?.route;
   const path = route?.path;
   const along = route?.guide?.along;
+  useEffect(() => {
+    put('way', path ? lineOf(path) : []);
+    landmarks.current?.follow(route?.guide ? { path: route.path, guide: route.guide } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, path, epoch]);
+
   const cut = useRef(0);
   useEffect(() => {
     if (!map) return;

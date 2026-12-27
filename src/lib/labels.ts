@@ -1,6 +1,6 @@
 import { formatAddress } from './format';
 import { distanceM, type LatLng } from './geo';
-import { key as nameKey } from './osm/search';
+import { key as nameKey } from './osm/key';
 import { createStore, storage, useStore } from './store';
 import { openZip } from './zip';
 

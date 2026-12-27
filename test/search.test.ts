@@ -103,7 +103,7 @@ describe('場所の検索', () => {
   it('混み合って断られたら、1度だけ聞き直す', async () => {
     skipWaiting();
     let count = 0;
-    vi.stubGlobal('fetch', async () => (++count === 1 ? new Response('<html>', { status: 503 }) : new Response(JSON.stringify([hit('箱根神社', 35.2047, 139.0253, 'amenity', 'place_of_worship', 0.4)]))));
+    vi.stubGlobal('fetch', async (url: string) => (!url.startsWith('https:') ? new Response(null, { status: 404 }) : ++count === 1 ? new Response('<html>', { status: 503 }) : new Response(JSON.stringify([hit('箱根神社', 35.2047, 139.0253, 'amenity', 'place_of_worship', 0.4)]))));
     expect((await searchPlaces('箱根 神社', HERE, 10))[0]?.name).toBe('箱根神社');
     expect(count).toBe(2);
   });

@@ -1,17 +1,22 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { formatDistance } from '../lib/format';
 import { distanceM, getGeo, useGeo } from '../lib/geo';
 import { arrange, findLabels, useLabels, type Label } from '../lib/labels';
-import { placeKey, searchPlaces, type Place } from '../lib/places';
+import { placeKey, prepareSearch, searchPlaces, suggestPlaces, type Place } from '../lib/places';
 import { useSettings } from '../lib/settings';
 import { select } from '../lib/trip';
 import { CloseIcon, LabelIcon, SearchIcon } from './Icons';
 
-const QUICK = ['ガソリンスタンド', '駐車場', 'コンビニ', '道の駅', 'カフェ', 'ラーメン', '温泉', 'EV充電'];
+const QUICK = ['ガソリンスタンド', '駐車場', 'コンビニ', '道の駅', 'カフェ', 'ラーメン', '温泉', 'トイレ'];
 /** 最初の画面に並べるラベルの数。残りは「すべてのラベル」で開く。 */
 const FIRST = 6;
+/** 打つ手が止まってから候補を探すまで */
+const PAUSE_MS = 120;
 
-type Result = { kind: 'idle' } | { kind: 'labels' } | { kind: 'searching' } | { kind: 'done'; places: Place[] } | { kind: 'failed' };
+type Result =
+  | { kind: 'idle' | 'labels' | 'failed' }
+  /** typing = 打っている間の候補 / searching = 先に見つかったもの */
+  | { kind: 'typing' | 'searching' | 'done'; places: Place[] };
 
 export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels(): void }) {
   const { fix } = useGeo();
@@ -23,6 +28,52 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
   const labels = useMemo(() => arrange(saved, getGeo().fix), [saved]);
   const found = query.trim() ? findLabels(labels, query) : result.kind === 'labels' ? labels : [];
   const first = labels.length > FIRST ? labels.slice(0, FIRST - 1) : labels;
+  const places = 'places' in result ? result.places : [];
+
+  useEffect(prepareSearch, []);
+
+  /** 最後に頼んだものだけを出す。前の言葉の答えが、あとから届くことがある。 */
+  const turn = useRef(0);
+  const begin = () => {
+    const mine = ++turn.current;
+    return (next: Result) => {
+      if (mine === turn.current) setResult(next);
+    };
+  };
+
+  const type = (text: string) => {
+    setQuery(text);
+    if (engine === 'google') return;
+    const show = begin();
+    if (!text.trim()) return show({ kind: 'idle' });
+    const mine = turn.current;
+    setTimeout(() => {
+      if (mine !== turn.current) return;
+      suggestPlaces(text, getGeo().fix, 10).then(
+        (places) => show({ kind: 'typing', places }),
+        (error) => console.warn('候補を出せません', error),
+      );
+    }, PAUSE_MS);
+  };
+
+  const run = async (text: string) => {
+    if (!text.trim()) return;
+    const show = begin();
+    setQuery(text);
+    show({ kind: 'searching', places: [] });
+    try {
+      show({ kind: 'done', places: await searchPlaces(text.trim(), fix, 10, (places) => show({ kind: 'searching', places })) });
+    } catch (error) {
+      console.warn('検索に失敗', error);
+      show({ kind: 'failed' });
+    }
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur();
+    void run(query);
+  };
 
   const choose = (place: Place) => {
     select(place);
@@ -38,29 +89,11 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
         <span>
           {fix && <b>{formatDistance(distanceM(fix, place))}</b>}
           {[place.category, place.rating && `★${place.rating.toFixed(1)}`].filter(Boolean).join(' ・ ')}
+          {place.address && <small>{place.address}</small>}
         </span>
-        {place.address && <small>{place.address}</small>}
       </button>
     </li>
   );
-
-  const run = async (text: string) => {
-    if (!text.trim()) return;
-    setQuery(text);
-    setResult({ kind: 'searching' });
-    try {
-      setResult({ kind: 'done', places: await searchPlaces(text.trim(), fix, 10) });
-    } catch (error) {
-      console.warn('検索に失敗', error);
-      setResult({ kind: 'failed' });
-    }
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    (document.activeElement as HTMLElement | null)?.blur();
-    void run(query);
-  };
 
   return (
     <div className="sheet" role="dialog" aria-label="場所を検索">
@@ -69,10 +102,12 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           placeholder="場所・住所・店の名前"
           enterKeyHint="search"
           autoFocus
+          autoComplete="off"
+          autoCorrect="off"
           aria-label="検索語"
         />
         <button type="button" className="round" onClick={onClose} aria-label="閉じる">
@@ -113,7 +148,17 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
             ))}
           </div>
         )}
-        {result.kind === 'searching' && <p className="status">探しています…</p>}
+        {places.length > 0 && (
+          <ul className="results" aria-label={result.kind === 'typing' ? '候補' : '見つかった場所'}>
+            {places.map((place) => row(place))}
+          </ul>
+        )}
+        {result.kind === 'typing' && (
+          <button type="button" className="text-button more" onClick={() => void run(query)}>
+            「{query.trim()}」をもっと探す
+          </button>
+        )}
+        {result.kind === 'searching' && <p className="status">{places.length > 0 ? 'ほかにも探しています…' : '探しています…'}</p>}
         {result.kind === 'failed' && (
           <p className="error">
             {engine === 'google'
@@ -124,12 +169,7 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
             </button>
           </p>
         )}
-        {result.kind === 'done' && result.places.length === 0 && found.length === 0 && <p className="status">見つかりませんでした。別の言葉で試してください。</p>}
-        {result.kind === 'done' && (
-          <ul className="results">
-            {result.places.map((place) => row(place))}
-          </ul>
-        )}
+        {result.kind === 'done' && places.length === 0 && found.length === 0 && <p className="status">見つかりませんでした。別の言葉で試してください。</p>}
         {labels.length === 0 && result.kind === 'idle' && (
           <button type="button" className="text-button" onClick={onLabels}>
             Googleマップのラベルを取り込む
@@ -137,10 +177,16 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
         )}
         {engine === 'osm' && (
           <p className="hint search-hint">
-            {result.kind !== 'searching' && '店や施設の名前、「箱根 カフェ」のような地名と種類、番地までの住所で探せます。'}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
-              © OpenStreetMap contributors
-            </a>
+            {result.kind === 'idle' && <span>店や施設の名前、「箱根 カフェ」のような地名と種類、番地までの住所で探せます。</span>}
+            <span>閉店した店や、場所が少しずれている店もあります。</span>
+            <span className="credits">
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
+                © OpenStreetMap contributors
+              </a>
+              <a href="./places/LICENSE.txt" target="_blank" rel="noopener">
+                Overture Maps・Geolonia ほか
+              </a>
+            </span>
           </p>
         )}
       </div>
