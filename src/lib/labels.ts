@@ -1,23 +1,26 @@
 import { formatAddress } from './format';
 import { distanceM, type LatLng } from './geo';
 import { key as nameKey } from './osm/key';
+import { placeKey, type Place } from './places';
 import { createStore, storage, useStore } from './store';
 import { openZip } from './zip';
 
 /**
- * Google マップで付けたラベル（自宅・職場・友達の家など）。
- * Google から直接受け取る仕組みは、日本のアカウントではまだ使えない。Google の公式の書き出し（データ エクスポート）の
- * ファイルを選んでもらい、中身をこの端末にだけ保存する。
+ * 自分で名前を付けた場所（自宅・職場・友達の家など）。この端末にだけ保存する。
+ * この画面で付けるほか、Google マップで付けたものも取り込める。Google から直接受け取る仕組みは、日本のアカウントでは
+ * まだ使えないので、Google の公式の書き出し（データ エクスポート）のファイルを選んでもらう。
  * https://support.google.com/accounts/answer/14452558
  */
 export interface Label extends LatLng {
   name: string;
   address?: string;
   kind?: 'home' | 'work';
+  /** この画面で付けたもの。Google から取り込み直しても残す。 */
+  own?: true;
 }
 interface Saved {
-  /** 取り込んだ時刻 */
-  at: number;
+  /** Google から取り込んだ時刻。取り込んでいなければ null。 */
+  at: number | null;
   labels: Label[];
 }
 
@@ -39,19 +42,56 @@ const MAX_FILES = 500;
 
 const store = createStore<Saved | null>(storage.read<Saved>(KEY));
 const NONE: Label[] = [];
+export const getLabels = (): Label[] => store.get()?.labels ?? NONE;
 export const useLabels = (): Label[] => useStore(store)?.labels ?? NONE;
 export const useLabelsDate = (): number | null => useStore(store)?.at ?? null;
 
-export function saveLabels(labels: Label[]): void {
-  const saved = { at: Date.now(), labels };
+function save(next: Saved | null): void {
+  const saved = next?.labels.length ? next : null;
   store.set(saved);
-  storage.write(KEY, saved);
+  if (saved) storage.write(KEY, saved);
+  else storage.remove(KEY);
 }
 
-export function forgetLabels(): void {
-  store.set(null);
-  storage.remove(KEY);
+/** 変えた後の一覧を保存して、元に戻すための関数を返す。 */
+function change(labels: Label[]): () => void {
+  const before = store.get();
+  save({ at: before?.at ?? null, labels });
+  return () => save(before);
 }
+
+/** その場所に付いているラベル。同じ建物に2つあるときは、名前も同じほう。 */
+export function labelAt(labels: Label[], place: Place): Label | undefined {
+  const here = labels.filter((label) => placeKey(label) === placeKey(place));
+  return here.find(({ name }) => name === place.name) ?? here[0];
+}
+
+export const tidyName = (text: string): string => text.replace(/\s+/g, ' ').trim();
+export const kindOf = (name: string): Label['kind'] => (name === '自宅' ? 'home' : name === '職場' ? 'work' : undefined);
+
+/** 場所に名前を付ける。もう付いていれば、名前を直す。「自宅」と「職場」は1つだけなので、前の場所から移す。 */
+export function putLabel(place: Place, name: string): () => void {
+  const { lat, lng, address } = place;
+  const kind = kindOf(name);
+  const old = labelAt(getLabels(), place);
+  const label: Label = { name, lat, lng, ...(address && { address }), ...(kind && { kind }), own: true };
+  void navigator.storage?.persist?.().catch(() => false); // ここにしかないので、端末の空きが減っても消さないように頼む
+  return change([...getLabels().filter((l) => l !== old && !(kind && l.kind === kind)), label]);
+}
+
+export const removeLabel = (label: Label): (() => void) => change(getLabels().filter((l) => l !== label));
+
+const own = () => getLabels().filter((label) => label.own);
+
+/** Google から取り込んだものを入れ替える。この画面で付けたものは残し、場所や「自宅」「職場」が重なれば、そちらを使う。 */
+export function importLabels(found: Label[]): void {
+  const mine = own();
+  const isNew = (label: Label) => !labelAt(mine, label) && !(label.kind && mine.some(({ kind }) => kind === label.kind));
+  save({ at: Date.now(), labels: [...mine, ...found.filter(isNew)] });
+}
+
+/** Google から取り込んだものだけを消す。 */
+export const forgetImported = (): void => save({ at: null, labels: own() });
 
 /** 画面にそのまま出せる説明 */
 export class LabelFileError extends Error {}
@@ -104,10 +144,11 @@ function toLabel({ geometry, properties }: Feature): Label | null {
   const [lng, lat] = Array.isArray(geometry?.coordinates) ? (geometry.coordinates as unknown[]) : [];
   if (typeof lat !== 'number' || typeof lng !== 'number' || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
   if (lat === 0 && lng === 0) return null; // Google は、場所が分からないものをこう書く
-  const name = String(properties?.name).replace(/\s+/g, ' ').trim();
+  const written = tidyName(String(properties?.name));
+  const name = /^home$/i.test(written) ? '自宅' : /^work$/i.test(written) ? '職場' : written; // Google の表示言語で変わる
   const address = typeof properties?.address === 'string' ? formatAddress(properties.address) : '';
-  const kind = /^(home|自宅)$/i.test(name) ? 'home' : /^(work|職場)$/i.test(name) ? 'work' : undefined;
-  return { name: kind === 'home' ? '自宅' : kind === 'work' ? '職場' : name, lat, lng, ...(address && { address }), ...(kind && { kind }) };
+  const kind = kindOf(name);
+  return { name, lat, lng, ...(address && { address }), ...(kind && { kind }) };
 }
 
 /** 自宅・職場・近い順 */

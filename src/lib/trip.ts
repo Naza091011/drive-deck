@@ -117,6 +117,14 @@ export function select(destination: Destination): void {
   keepRouteFresh();
 }
 
+/** ラベルを付けたり直したりしたら、選んでいる行き先の呼び名も合わせる。 */
+export function renameDestination(place: Place, name: string): void {
+  const patch = (d: Destination) => (isSame(d, place) ? { ...d, name } : d);
+  const { candidates, selected } = store.get();
+  if (![...candidates, selected].some((d) => isSame(d, place))) return;
+  store.set((t) => ({ ...t, candidates: candidates.map(patch), selected: selected && patch(selected) }));
+}
+
 /** ナビを始めた。この画面の地図が車を追う。 */
 export function startDriving(destination: Destination): void {
   select(destination);

@@ -4,7 +4,7 @@ import { loadMaps, lookupPlace, mapOptions } from '../lib/google';
 import { shapeOf, useLabels } from '../lib/labels';
 import { addHtmlMarker, type HtmlMarker } from '../lib/marker';
 import { WAY } from '../lib/osm/style';
-import { placeKey } from '../lib/places';
+import { placeKey, UNNAMED } from '../lib/places';
 import { useTheme } from '../lib/theme';
 import { isSame, select, useTrip } from '../lib/trip';
 import type { MapViewProps } from './MapCard';
@@ -77,7 +77,7 @@ export function GoogleMap({ compact, follow, onFollow, recenter, onReady }: MapV
   const { host, map } = useMap(
     (at, placeId) => {
       if (compact || driving) return;
-      select({ ...at, placeId: placeId ?? undefined, name: placeId ? '読み込み中…' : '地図で選んだ場所' });
+      select({ ...at, placeId: placeId ?? undefined, name: placeId ? '読み込み中…' : UNNAMED });
       if (placeId) void lookupPlace(placeId, at).then(select);
     },
     () => onFollow(false),

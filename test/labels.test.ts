@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { arrange, findLabels, LabelFileError, parseLabels, readLabels } from '../src/lib/labels';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { arrange, findLabels, forgetImported, getLabels, importLabels, labelAt, LabelFileError, parseLabels, putLabel, readLabels, removeLabel } from '../src/lib/labels';
 import { openZip } from '../src/lib/zip';
 import { LABELS_JSON, makeZip, STARRED_JSON, TAKEOUT } from './fixtures/takeout';
 
@@ -22,6 +22,55 @@ describe('ZIP', () => {
     for (const other of ['', '{}', 'PK だけで始まる文章。ZIP ではない。'.repeat(10)]) expect(await openZip(file(other))).toBeNull();
     const [locked] = (await openZip(file(makeZip({ 'a.json': '{}' }, { locked: true }))))!;
     await expect(locked!.text()).rejects.toThrow();
+  });
+});
+
+describe('自分で付けるラベル', () => {
+  const place = (lat: number, name = '地図で選んだ場所', address?: string) => ({ name, lat, lng: 139.5, ...(address && { address }) });
+  const shown = () => getLabels().map((l) => `${l.name} ${l.lat}`);
+  beforeEach(() => getLabels().forEach(removeLabel));
+
+  it('付けて、直して、消して、そのつど元に戻せる', () => {
+    const undoFirst = putLabel(place(35.1, 'とんかつ屋', '神奈川県 鎌倉市'), 'いつもの店');
+    expect(getLabels()).toEqual([{ name: 'いつもの店', lat: 35.1, lng: 139.5, address: '神奈川県 鎌倉市', own: true }]);
+    const undoRename = putLabel(getLabels()[0]!, 'とんかつ');
+    expect(getLabels()).toEqual([{ name: 'とんかつ', lat: 35.1, lng: 139.5, address: '神奈川県 鎌倉市', own: true }]);
+    const undoRemove = removeLabel(getLabels()[0]!);
+    expect(shown()).toEqual([]);
+    undoRemove();
+    expect(shown()).toEqual(['とんかつ 35.1']);
+    undoRename();
+    expect(shown()).toEqual(['いつもの店 35.1']);
+    undoFirst();
+    expect(shown()).toEqual([]);
+  });
+
+  it('自宅と職場は1つだけで、付け直すと移る。ほかの名前は、いくつあってもよい', () => {
+    for (const lat of [35.1, 35.2]) for (const name of ['自宅', '駐車場']) putLabel(place(lat + (name === '自宅' ? 0 : 0.01)), name);
+    expect(shown()).toEqual(['駐車場 35.11', '自宅 35.2', '駐車場 35.21']);
+    expect(getLabels()[1]!.kind).toBe('home');
+    putLabel(getLabels()[1]!, '実家');
+    expect(getLabels().at(-1)).toEqual({ name: '実家', lat: 35.2, lng: 139.5, own: true });
+  });
+
+  it('同じ建物に2つあるときは、名前も同じほうを直す', () => {
+    importLabels([{ name: '歯医者', lat: 35.1, lng: 139.5 }, { name: '薬局', lat: 35.1, lng: 139.5 }]);
+    putLabel(place(35.1, '薬局'), 'くすり');
+    expect(shown()).toEqual(['歯医者 35.1', 'くすり 35.1']);
+    expect(labelAt(getLabels(), place(35.1))!.name).toBe('歯医者');
+    expect(labelAt(getLabels(), place(35.2))).toBeUndefined();
+  });
+
+  it('取り込み直しても残り、場所や自宅が重なれば、自分で付けたほうを使う', () => {
+    const google = (name: string, lat: number, kind?: 'home') => ({ name, lat, lng: 139.5, ...(kind && { kind }) });
+    importLabels([google('自宅', 35.1, 'home'), google('友達の家', 35.2), google('海', 35.3)]);
+    putLabel(place(35.4), '自宅');
+    putLabel(getLabels().find((l) => l.name === '海')!, 'いつもの海');
+    expect(shown()).toEqual(['友達の家 35.2', '自宅 35.4', 'いつもの海 35.3']);
+    importLabels([google('自宅', 35.1, 'home'), google('友達の新しい家', 35.5), google('海', 35.3)]);
+    expect(shown()).toEqual(['自宅 35.4', 'いつもの海 35.3', '友達の新しい家 35.5']);
+    forgetImported();
+    expect(shown()).toEqual(['自宅 35.4', 'いつもの海 35.3']);
   });
 });
 

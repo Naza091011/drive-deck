@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClaudePanel } from './components/ClaudePanel';
+import { LabelSheet, type LabelTarget } from './components/LabelSheet';
 import { LocationHelp } from './components/Location';
 import { MapCard } from './components/MapCard';
 import { Deck, MusicPanel, type MusicTab } from './components/Music';
@@ -23,6 +24,8 @@ type Panel = { name: 'claude' } | { name: 'music'; tab: MusicTab } | null;
 export function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  /** ラベルを付けている場所。設定の上にも重ねて開く。 */
+  const [naming, setNaming] = useState<LabelTarget | null>(null);
   const keyboard = useVisibleHeight();
   const { busy } = useStore(chat);
   useWakeLock();
@@ -44,7 +47,7 @@ export function App() {
 
   return (
     <main className={['app', panel && 'app--panel', keyboard && 'app--keyboard'].filter(Boolean).join(' ')}>
-      <NavPanel compact={panel !== null} onSearch={search} onSettings={() => settings()} />
+      <NavPanel compact={panel !== null} onSearch={search} onSettings={() => settings()} onLabel={setNaming} />
       <MapCard compact={panel !== null} onSearch={search} onSettings={() => settings('map')} onLocationHelp={locationHelp} />
       {panel === null ? (
         <Deck
@@ -58,9 +61,10 @@ export function App() {
       ) : (
         <MusicPanel tab={panel.tab} onClose={closePanel} onSetup={() => settings('spotify')} />
       )}
-      {overlay?.name === 'search' && <SearchSheet onClose={close} onLabels={() => settings('labels')} />}
+      {overlay?.name === 'search' && <SearchSheet onClose={close} onLabel={setNaming} onImport={() => settings('labels')} />}
       {overlay?.name === 'location' && <LocationHelp onClose={close} />}
-      {overlay?.name === 'settings' && <SettingsSheet section={overlay.section} onClose={close} />}
+      {overlay?.name === 'settings' && <SettingsSheet section={overlay.section} onClose={close} onLabel={setNaming} />}
+      {naming && <LabelSheet place={naming} onClose={() => setNaming(null)} />}
       <ToastView />
     </main>
   );

@@ -3,12 +3,13 @@ import { useDrive, type Drive } from '../lib/drive';
 import { useNow } from '../lib/device';
 import { formatClock, formatDistance, formatDuration } from '../lib/format';
 import { useGeo } from '../lib/geo';
+import { labelAt, useLabels } from '../lib/labels';
 import { plain, roundDistance } from '../lib/osm/guidance';
 import type { Step } from '../lib/osm/route';
-import { forgetRoutes } from '../lib/places';
+import { forgetRoutes, type Place } from '../lib/places';
 import { updateSettings, useSettings } from '../lib/settings';
 import { clearTrip, refreshRoute, useTrip, type Destination } from '../lib/trip';
-import { CloseIcon, GearIcon, SearchIcon } from './Icons';
+import { CloseIcon, GearIcon, SearchIcon, TagIcon } from './Icons';
 import { GoogleMapsLink, StartButton } from './NavButton';
 import { Lanes, TurnIcon } from './TurnIcon';
 
@@ -17,10 +18,11 @@ interface Props {
   compact: boolean;
   onSearch(): void;
   onSettings(): void;
+  onLabel(place: Place): void;
 }
 
 /** 画面のいちばん上。行き先を選ぶ → 確かめて出発 → 次の曲がり角の案内、と役目が変わる。 */
-export function NavPanel({ compact, onSearch, onSettings }: Props) {
+export function NavPanel({ compact, onSearch, onSettings, onLabel }: Props) {
   const { selected, drivingSince } = useTrip();
   const { engine } = useSettings();
   const drive = useDrive();
@@ -39,8 +41,9 @@ export function NavPanel({ compact, onSearch, onSettings }: Props) {
       </header>
     );
   }
-  if (!drivingSince) return compact ? <Bar /> : <Preview destination={selected} onSearch={onSearch} />;
-  if (engine === 'google') return <Preview destination={selected} onSearch={onSearch} driving />;
+  const preview = { destination: selected, onSearch, onLabel };
+  if (!drivingSince) return compact ? <Bar /> : <Preview {...preview} />;
+  if (engine === 'google') return <Preview {...preview} driving />;
   if (!drive) return <Waiting destination={selected} />;
   return <Guidance drive={drive} destination={selected} compact={compact} />;
 }
@@ -50,8 +53,14 @@ const Bar = () => <div className="nav nav--bar" />;
 
 /* ---------- 出発する前 ---------- */
 
-function Preview({ destination, onSearch, driving }: { destination: Destination; onSearch(): void; driving?: boolean }) {
+interface PreviewProps extends Pick<Props, 'onSearch' | 'onLabel'> {
+  destination: Destination;
+  driving?: boolean;
+}
+
+function Preview({ destination, onSearch, onLabel, driving }: PreviewProps) {
   const { engine, tolls } = useSettings();
+  const label = labelAt(useLabels(), destination);
   const { fix } = useGeo();
   const { route } = destination;
   const now = useNow(15_000, !!route && !driving);
@@ -73,6 +82,13 @@ function Preview({ destination, onSearch, driving }: { destination: Destination;
         >
           <strong>{destination.name}</strong>
         </button>
+        {/* Google で探した場所は、規約で保存できない */}
+        {!destination.placeId && (
+          <button type="button" className="nav-label" onClick={() => onLabel(destination)} aria-label={label ? 'ラベルを直す' : 'ラベルを付ける'}>
+            <TagIcon of={label} />
+            ラベル
+          </button>
+        )}
         <button type="button" className="nav-gear" onClick={clearTrip} aria-label="目的地を消す">
           <CloseIcon />
         </button>

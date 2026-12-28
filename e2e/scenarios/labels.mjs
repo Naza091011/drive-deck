@@ -1,8 +1,8 @@
 import { LABELS_JSON, makeZip, STARRED_JSON, TAKEOUT } from '../../test/fixtures/takeout.ts';
-import { HERE } from '../fakes.mjs';
+import { HERE, ROUTES } from '../fakes.mjs';
 
-/** Google マップで付けたラベル（場所はどれも公共の場所） */
-export default function ({ assert, dismissGoogleDialog, eventually, scenario, shot, GOOGLE }) {
+/** 自分で付けたラベルと、Google マップから取り込んだラベル（場所はどれも公共の場所） */
+export default function ({ assert, dismissGoogleDialog, eventually, scenario, shot, GOOGLE, LANDSCAPE, OSM }) {
   const file = (data, name = 'takeout-20240501T000000Z-1-001.zip', mimeType = 'application/zip') => ({ name, mimeType, buffer: Buffer.from(data) });
   const label = (name, north, east, extra = {}) => ({ name, lat: HERE.latitude + north / 111_195, lng: HERE.longitude + east / 90_700, ...extra });
   const MINE = [label('友達の家', 200, 0), label('職場', -60, 160, { kind: 'work' }), label('自宅', -120, -120, { kind: 'home', address: '神奈川県鎌倉市' })];
@@ -11,7 +11,205 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     await page.getByRole('button', { name: '行き先を検索' }).click();
     return page.getByRole('dialog', { name: '場所を検索' });
   };
-  const tiles = (sheet) => sheet.locator('.quick--labels button').allInnerTexts();
+  /** 検索の画面に並ぶラベル（最後の「現在地にラベルを付ける」は除く） */
+  const tiles = (sheet) => sheet.locator('.quick--labels button:not(.quick-add)').allInnerTexts();
+  const labelsIn = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('drive-deck.labels'))?.labels ?? []);
+  const title = (page, name) => page.locator('.preview-name strong').getByText(name, { exact: true }).waitFor();
+  const naming = (page, name) => page.getByRole('dialog', { name, exact: true });
+  const at = (north = 0, east = 0) => { const { lat, lng } = label('', north, east); return { lat, lng, speed: 0, heading: null }; };
+  /** 現在地から見て、北へ north m・東へ east m の所を押す。 */
+  const tap = async (page, north, east) => {
+    const perMeter = (512 * 2 ** 15.3) / (40_075_017 * Math.cos((HERE.latitude * Math.PI) / 180)); // 1m が何 px か
+    const car = await page.locator('.me i').boundingBox();
+    await page.touchscreen.tap(car.x + car.width / 2 + east * perMeter, car.y + car.height / 2 - north * perMeter);
+  };
+
+  scenario('ラベル: 地図で選んだ場所に付けて、名前を直して、消す', async (open) => {
+    const { page, map } = await open({ gps: at() });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    await page.waitForTimeout(1500);
+    await tap(page, 200, 0);
+    await page.locator('.preview-name strong').waitFor();
+    await page.getByRole('button', { name: '目的地を消す' }).click();
+    await page.waitForTimeout(1200);
+    // 店や施設のない所を探して押す（どこに何があるかはデータしだい）
+    for (const [north, east] of [[150, 30], [150, -40], [90, 70], [240, 20], [60, -90]]) {
+      await tap(page, north, east);
+      await page.locator('.preview-name strong').waitFor();
+      if ((await page.locator('.preview-name').innerText()) === '地図で選んだ場所') break;
+      await page.getByRole('button', { name: '目的地を消す' }).click();
+      await page.waitForTimeout(1200);
+    }
+    await title(page, '地図で選んだ場所');
+    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await shot(page, '66-label-button');
+    const routes = map.routes.length;
+
+    await page.getByRole('button', { name: 'ラベルを付ける' }).click();
+    let sheet = naming(page, 'ラベルを付ける');
+    const box = sheet.getByLabel('ラベルの名前');
+    await eventually(() => box.evaluate((e) => e === document.activeElement), 'すぐ打てる');
+    assert.equal(await sheet.getByRole('button', { name: '保存' }).isDisabled(), true);
+    assert.deepEqual(await sheet.locator('.quick button').allInnerTexts(), ['自宅', '職場'], '名前のない場所は、呼び名の候補に出さない');
+    await page.waitForTimeout(300);
+    await shot(page, '67-label-name');
+    await box.fill('  友達の　家 ');
+    await page.keyboard.press('Enter');
+    await page.getByText('「友達の 家」を付けました').waitFor();
+    await title(page, '友達の 家');
+    const [saved] = await labelsIn(page);
+    assert.deepEqual({ ...saved, lat: 0, lng: 0 }, { name: '友達の 家', lat: 0, lng: 0, own: true });
+    assert.equal(map.routes.length, routes, '名前を付けても、道のりは計算し直さない');
+    await page.waitForTimeout(300);
+    await shot(page, '68-label-saved');
+
+    await page.reload();
+    await title(page, '友達の 家');
+    await page.getByRole('button', { name: '目的地を消す' }).click();
+    assert.deepEqual(await tiles(await search(page)), [`友達の 家\n${(await page.locator('.quick--labels small').innerText())}`]);
+    await page.locator('.quick--labels button', { hasText: '友達の 家' }).click();
+    await title(page, '友達の 家');
+    await page.getByRole('button', { name: 'ラベルを直す' }).click();
+    sheet = naming(page, 'ラベルを直す');
+    assert.equal(await sheet.getByLabel('ラベルの名前').inputValue(), '友達の 家');
+    assert.equal(await sheet.getByLabel('ラベルの名前').evaluate((e) => e === document.activeElement), false, '直すか消すかを選べるように、キーボードは出さない');
+    await page.waitForTimeout(300);
+    await shot(page, '69-label-edit');
+    await sheet.getByLabel('ラベルの名前').fill('実家');
+    await sheet.getByRole('button', { name: '保存' }).click();
+    await title(page, '実家');
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    await title(page, '友達の 家');
+    assert.deepEqual((await labelsIn(page)).map((l) => l.name), ['友達の 家']);
+    assert.equal(await page.locator('.toast').count(), 0);
+
+    await page.getByRole('button', { name: 'ラベルを直す' }).click();
+    await sheet.getByRole('button', { name: 'このラベルを消す' }).click();
+    await page.getByText('「友達の 家」を消しました').waitFor();
+    assert.deepEqual(await labelsIn(page), []);
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    assert.equal((await labelsIn(page)).length, 1);
+    await page.getByRole('button', { name: 'ラベルを直す' }).click();
+    await sheet.getByRole('button', { name: 'このラベルを消す' }).click();
+    await page.getByRole('button', { name: 'ラベルを付ける' }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('drive-deck.labels')), null);
+  });
+
+  scenario('ラベル: 検索で見つけた店に、1回押すだけで付けられる', async (open) => {
+    const { page } = await open({ gps: at() });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    const sheet = await search(page);
+    await sheet.getByRole('searchbox').fill('すたば');
+    await sheet.getByRole('list', { name: '候補' }).getByRole('button').first().click();
+    const shop = await page.locator('.preview-name strong').innerText();
+    assert.match(shop, /スターバックス/);
+    await page.getByRole('button', { name: 'ラベルを付ける' }).click();
+    assert.deepEqual(await naming(page, 'ラベルを付ける').locator('.quick button').allInnerTexts(), ['自宅', '職場', shop]);
+    await page.waitForTimeout(300);
+    await shot(page, '74-label-shop');
+    await naming(page, 'ラベルを付ける').locator('.quick button').last().click();
+    await page.getByRole('button', { name: 'ラベルを直す' }).waitFor();
+    const [{ name, address, own }] = await labelsIn(page);
+    assert.deepEqual([name, own], [shop, true]);
+    assert.match(address, /鎌倉市/);
+  });
+
+  scenario('ラベル: 現在地に付ける。自宅は1つだけで、付け直すと移る', async (open) => {
+    const { page, map, move } = await open({ gps: { ...at(), accuracy: 80 } });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    let sheet = await search(page);
+    await page.waitForTimeout(300);
+    await shot(page, '75-label-here');
+    await sheet.getByRole('button', { name: '現在地にラベルを付ける' }).click();
+    assert.equal(await page.getByRole('dialog', { name: '場所を検索' }).count(), 0);
+    await naming(page, 'ラベルを付ける').getByText('約80mずれているかもしれません').waitFor();
+    await move(at(400, 0)); // 名前を選んでいる間に動いても、押した時点の場所に付く
+    await naming(page, 'ラベルを付ける').getByRole('button', { name: '自宅' }).click();
+    await page.getByText('「自宅」を付けました').waitFor();
+    const { lat, lng } = at();
+    assert.deepEqual(await labelsIn(page), [{ name: '自宅', lat, lng, kind: 'home', own: true }]);
+    assert.equal(await page.locator('.preview-name').count(), 0, '行き先は選ばない');
+    assert.deepEqual([map.routes, map.searches, map.addresses], [[], [], []], 'どこにも送らない');
+    await page.waitForTimeout(1200);
+    await shot(page, '76-label-home');
+
+    sheet = await search(page);
+    assert.deepEqual(await tiles(sheet), ['自宅\n400 m']);
+    await sheet.getByRole('button', { name: '現在地にラベルを付ける' }).click();
+    const home = naming(page, 'ラベルを付ける').getByRole('button', { name: /自宅/ });
+    assert.equal(await home.innerText(), '自宅\nここに変える');
+    await home.click();
+    assert.deepEqual((await labelsIn(page)).map((l) => [l.name, l.lat]), [['自宅', at(400, 0).lat]]);
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    assert.deepEqual((await labelsIn(page)).map((l) => [l.name, l.lat]), [['自宅', lat]]);
+  });
+
+  scenario('ラベル: 設定の一覧から直す。取り込み直しても、自分で付けたものは残る', async (open) => {
+    const mine = MINE.map((l) => ({ ...l, own: true })).filter((l) => l.kind !== 'work');
+    const { page } = await open({ gps: at(), storage: { 'drive-deck.labels': { at: null, labels: mine } } });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    const section = page.locator('#set-labels');
+    await section.scrollIntoViewIfNeeded();
+    assert.match(await section.locator('h2').innerText(), /2件/);
+    const rows = section.getByRole('list', { name: 'ラベルの一覧' }).getByRole('button');
+    assert.deepEqual(await rows.allInnerTexts(), ['自宅\n神奈川県鎌倉市\n直す', '友達の家\n直す']);
+    assert.equal(await section.getByRole('button', { name: '取り込んだラベルを消す' }).count(), 0);
+    await rows.nth(1).click();
+    await naming(page, 'ラベルを直す').getByLabel('ラベルの名前').fill('親友の家');
+    await page.keyboard.press('Enter');
+    await page.getByText('「親友の家」に直しました').waitFor();
+    assert.match(await rows.nth(1).innerText(), /親友の家/, '設定に戻る');
+
+    await section.getByLabel('ファイルを選ぶ').setInputFiles(file(TAKEOUT));
+    await page.getByText('ラベルを4件、取り込みました').waitFor();
+    const all = async () => (await labelsIn(page)).map(({ name, own }) => (own ? `${name}（自分で）` : name));
+    assert.deepEqual(await all(), ['自宅（自分で）', '親友の家（自分で）', '友達の家', '職場', '🍜 いつもの ラーメン'], '自宅は、自分で付けたほうを使う');
+    await page.locator('.toast-close').click();
+    await section.evaluate((e) => e.scrollIntoView());
+    await page.waitForTimeout(300);
+    await shot(page, '77-label-list');
+    await section.getByRole('button', { name: '取り込んだラベルを消す' }).click();
+    assert.deepEqual(await all(), ['自宅（自分で）', '親友の家（自分で）']);
+    assert.equal(await rows.count(), 2);
+  });
+
+  scenario('ラベル: 走っている間も、今いる所に付けられて、案内は続く', async (open) => {
+    const { umihotaru } = ROUTES;
+    const { page, map, ride } = await open({ gps: umihotaru.at(0, { speed: 0 }), storage: { 'drive-deck.trip': { at: Date.now(), engine: 'osm', trip: { candidates: [], drivingSince: null, selected: { name: umihotaru.name, lat: umihotaru.lat, lng: umihotaru.lng } } } } });
+    await page.getByRole('button', { name: 'ナビ開始' }).click();
+    await ride(umihotaru, 0, 300);
+    await page.locator('.cue-distance').waitFor();
+    const routes = map.routes.length;
+    await page.getByRole('button', { name: '場所を検索' }).click();
+    await page.getByRole('button', { name: '現在地にラベルを付ける' }).click();
+    await naming(page, 'ラベルを付ける').getByLabel('ラベルの名前').fill('また来たい所');
+    await page.keyboard.press('Enter');
+    await page.getByText('「また来たい所」を付けました').waitFor();
+    await page.locator('.cue-distance').waitFor();
+    assert.equal(map.routes.length, routes);
+    assert.equal((await labelsIn(page))[0].name, 'また来たい所');
+  });
+
+  scenario('ラベル: 横画面でも、ボタンと入力が切れない', async (open) => {
+    const { umihotaru } = ROUTES;
+    const { page } = await open({ screen: LANDSCAPE, settings: { ...OSM, theme: 'night' }, gps: umihotaru.at(0, { speed: 0 }), storage: { 'drive-deck.trip': { at: Date.now(), engine: 'osm', trip: { candidates: [], drivingSince: null, selected: { name: '大黒パーキングエリア 展望デッキ', lat: umihotaru.lat, lng: umihotaru.lng } } } } });
+    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await page.waitForTimeout(1500);
+    await shot(page, '78-label-landscape');
+    const nav = await page.locator('.nav').boundingBox();
+    for (const part of ['.preview-name', '.nav-label', '.nav-button', '.maps-link']) {
+      const { x, y, width, height } = await page.locator(part).boundingBox();
+      assert.ok(x >= nav.x && y >= nav.y && x + width <= nav.x + nav.width && y + height <= nav.y + nav.height + 0.5, `${part} が切れない`);
+    }
+    await page.getByRole('button', { name: 'ラベルを付ける' }).click();
+    await page.waitForTimeout(400);
+    await shot(page, '79-label-landscape-name');
+    for (const button of await naming(page, 'ラベルを付ける').getByRole('button').all()) {
+      const { x, y, width, height } = await button.boundingBox();
+      assert.ok(x >= 0 && y >= 0 && x + width <= 852 && y + height <= 393, 'ボタンが画面に収まる');
+    }
+  });
 
   scenario('ラベル: 書き出したファイルを選ぶと、検索に出て、押すと行き先になる', async (open) => {
     const { page, map } = await open();
@@ -59,7 +257,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     assert.equal((await tiles(sheet)).length, 4);
     await sheet.getByRole('button', { name: '閉じる' }).click();
     await page.getByRole('button', { name: '設定', exact: true }).click();
-    await section.getByRole('button', { name: 'ラベルを消す' }).click();
+    await section.getByRole('button', { name: '取り込んだラベルを消す' }).click();
     assert.equal(await saved(), null);
     await section.getByLabel('ファイルを選ぶ').setInputFiles(file(LABELS_JSON, 'Labeled places.json', 'application/json')); // 中の JSON だけでもよい
     await eventually(async () => (await saved())?.length === 4, 'JSON も読める');
@@ -70,17 +268,12 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     await page.locator('.me').waitFor({ state: 'attached' });
     await page.waitForTimeout(1800);
     await shot(page, '63-labels-map');
-    const perMeter = (512 * 2 ** 15.3) / (40_075_017 * Math.cos((HERE.latitude * Math.PI) / 180)); // 1m が何 px か
-    const tap = async (north, east) => {
-      const car = await page.locator('.me i').boundingBox();
-      await page.touchscreen.tap(car.x + car.width / 2 + east * perMeter, car.y + car.height / 2 - north * perMeter);
-    };
-    await tap(200, 0);
+    await tap(page, 200, 0);
     await page.locator('.preview-name strong', { hasText: '友達の家' }).waitFor();
     await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
     await page.getByRole('button', { name: '目的地を消す' }).click();
     await page.waitForTimeout(1500);
-    await tap(-120, -120);
+    await tap(page, -120, -120);
     await page.locator('.preview-name strong', { hasText: '自宅' }).waitFor();
     await page.getByRole('button', { name: 'ナビ開始' }).click();
     await move({ lat: HERE.latitude, lng: HERE.longitude, speed: 8, heading: 0 });

@@ -18,6 +18,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     await page.touchscreen.tap(box.x + 100, box.y + 380); // 施設の印がない所
     await page.getByText('地図で選んだ場所').waitFor();
     await page.locator('.preview-time b', { hasText: '12分' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'ラベルを付ける' }).count(), 1);
     assert.match(await page.locator('.preview-time').innerText(), /4\.2 km[\s\S]*\d\d:\d\d 着/);
     const href = await page.locator(NAV).getAttribute('href');
     assert.match(href, /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=35\.\d+%2C139\.\d+&travelmode=driving&dir_action=navigate$/);
@@ -38,6 +39,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     await page.getByRole('button', { name: /湘南平/ }).click();
     await page.locator('.preview-name strong', { hasText: '湘南平' }).waitFor();
     await page.locator('.preview-time', { hasText: '27.4' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'ラベルを付ける' }).count(), 0, 'Google で探した場所は、規約で保存できない');
     const href = new URL(await page.locator(NAV).getAttribute('href'));
     assert.equal(href.searchParams.get('destination_place_id'), 'fake-shonandaira');
     assert.equal(href.searchParams.get('destination'), '湘南平 高麗山公園');

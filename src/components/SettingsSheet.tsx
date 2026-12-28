@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { isInstalled, isIOS } from '../lib/device';
+import { getGeo, useGeo } from '../lib/geo';
 import { mapsStatus } from '../lib/google';
-import { EXPORT_PAGE, forgetLabels, LabelFileError, readLabels, saveLabels, useLabels, useLabelsDate } from '../lib/labels';
-import { forgetRoutes } from '../lib/places';
+import { arrange, EXPORT_PAGE, forgetImported, importLabels, LabelFileError, readLabels, useLabels, useLabelsDate } from '../lib/labels';
+import { forgetRoutes, placeKey } from '../lib/places';
 import { cleanKey, updateSettings, useSettings, type Engine } from '../lib/settings';
 import {
   canBrowseLibrary,
@@ -16,11 +17,19 @@ import {
 import { useStore } from '../lib/store';
 import { showToast } from '../lib/toast';
 import { clearTrip, refreshRoute } from '../lib/trip';
-import { CloseIcon } from './Icons';
+import { CloseIcon, LabelIcon } from './Icons';
+import { placeHere, type LabelTarget } from './LabelSheet';
 
 export type SettingsSection = 'map' | 'labels' | 'spotify' | 'claude';
 
-export function SettingsSheet({ section, onClose }: { section: SettingsSection | null; onClose(): void }) {
+interface Props {
+  /** はじめに開くところ */
+  section: SettingsSection | null;
+  onClose(): void;
+  onLabel(place: LabelTarget): void;
+}
+
+export function SettingsSheet({ section, onClose, onLabel }: Props) {
   const settings = useSettings();
   const tokens = useStore(spotifyTokens);
   const maps = useStore(mapsStatus);
@@ -136,8 +145,8 @@ export function SettingsSheet({ section, onClose }: { section: SettingsSection |
           <p className="hint">「自動」は、日が沈むと暗い色に変わります。</p>
         </Section>
 
-        <Section id="labels" title="Googleマップのラベル" state={labels.length ? `${labels.length}件` : ''} ok>
-          <LabelSettings />
+        <Section id="labels" title="ラベル" state={labels.length ? `${labels.length}件` : ''} ok>
+          <LabelSettings onLabel={onLabel} />
         </Section>
 
         <Section id="spotify" title="Spotify" state={needsRelink ? 'つなぎ直しが必要' : linked ? '連動中' : settings.spotifyClientId ? 'あと少し' : '未設定'} ok={linked && !needsRelink}>
@@ -259,9 +268,15 @@ const ExternalLink = ({ href, children }: { href: string; children: ReactNode })
   </a>
 );
 
-function LabelSettings() {
-  const labels = useLabels();
+/** 設定に並べるラベルの数。残りは「すべて表示」で開く。 */
+const SHOWN = 5;
+
+function LabelSettings({ onLabel }: { onLabel(place: LabelTarget): void }) {
+  const { fix } = useGeo();
+  const saved = useLabels();
   const date = useLabelsDate();
+  const labels = useMemo(() => arrange(saved, getGeo().fix), [saved]);
+  const [all, setAll] = useState(false);
   const [state, setState] = useState<{ reading?: true; error?: string }>({});
 
   const choose = async ({ currentTarget: input }: ChangeEvent<HTMLInputElement>) => {
@@ -270,7 +285,7 @@ function LabelSettings() {
     setState({ reading: true });
     try {
       const { labels: found, skipped } = await readLabels(file);
-      saveLabels(found);
+      importLabels(found);
       setState({});
       showToast({ message: `ラベルを${found.length}件、取り込みました${skipped ? `。ほかの${skipped}件は、ファイルに場所が入っていませんでした` : ''}` });
     } catch (error) {
@@ -282,10 +297,38 @@ function LabelSettings() {
 
   return (
     <>
+      <p>自宅や友達の家などに名前を付けると、地図と検索に出て、押すだけで行き先になります。地図か検索で場所を選んで、上の「ラベル」を押すと付けられます。</p>
+      {labels.length > 0 && (
+        <ul className="label-rows" aria-label="ラベルの一覧">
+          {(all ? labels : labels.slice(0, SHOWN)).map((label) => (
+            <li key={`${label.name} ${placeKey(label)}`}>
+              <button type="button" onClick={() => onLabel(label)} aria-label={`${label.name}を直す`}>
+                <LabelIcon of={label} />
+                <span>
+                  <b>{label.name}</b>
+                  {label.address && <small>{label.address}</small>}
+                </span>
+                <i>直す</i>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!all && labels.length > SHOWN && (
+        <button type="button" className="text-button" onClick={() => setAll(true)}>
+          すべて表示（{labels.length}）
+        </button>
+      )}
+      {fix && (
+        <button type="button" className="ghost" onClick={() => onLabel(placeHere(fix))}>
+          現在地にラベルを付ける
+        </button>
+      )}
+      <h3>Googleマップのラベルを取り込む</h3>
       <p>
         {date
-          ? `${new Date(date).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}に取り込みました。Googleマップでラベルを付け足したときは、同じ手順で新しいファイルを選ぶと、入れ替わります。`
-          : 'Googleマップで付けたラベル（自宅や友達の家など）を、地図と検索に出します。押すだけで行き先にできます。'}
+          ? `${new Date(date).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}に取り込みました。Googleマップで付け足したときは、同じ手順で新しいファイルを選ぶと、取り込んだ分だけが入れ替わります。`
+          : 'Googleマップで付けたラベルは、まとめて取り込めます。'}
       </p>
       <ol>
         <li>
@@ -300,16 +343,18 @@ function LabelSettings() {
           {state.error}
         </p>
       )}
-      <label className={labels.length ? 'ghost file-button' : 'primary file-button'}>
-        {state.reading ? '読み取っています…' : labels.length ? '新しいファイルを選ぶ' : 'ファイルを選ぶ'}
+      <label className="ghost file-button">
+        {state.reading ? '読み取っています…' : date ? '新しいファイルを選ぶ' : 'ファイルを選ぶ'}
         <input type="file" accept=".zip,.json,application/zip,application/json" onChange={(event) => void choose(event)} disabled={state.reading} />
       </label>
-      {labels.length > 0 && (
-        <button type="button" className="ghost" onClick={forgetLabels}>
-          ラベルを消す
+      {date && (
+        <button type="button" className="ghost" onClick={forgetImported}>
+          取り込んだラベルを消す
         </button>
       )}
-      <p className="hint">ファイルはこのiPhoneの中で読み取り、ラベルの名前・住所・場所だけを残します。行き先に選んだとき以外は、どこにも送りません。</p>
+      <p className="hint">
+        ラベルはこのiPhoneの中にだけ保存し、行き先に選んだとき以外は、どこにも送りません。ホーム画面のアイコンを消すと、ラベルも消えます。
+      </p>
     </>
   );
 }

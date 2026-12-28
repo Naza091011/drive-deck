@@ -5,7 +5,8 @@ import { arrange, findLabels, useLabels, type Label } from '../lib/labels';
 import { placeKey, prepareSearch, searchPlaces, suggestPlaces, type Place } from '../lib/places';
 import { useSettings } from '../lib/settings';
 import { select } from '../lib/trip';
-import { CloseIcon, LabelIcon, SearchIcon } from './Icons';
+import { CloseIcon, LabelIcon, SearchIcon, TagIcon } from './Icons';
+import { placeHere, type LabelTarget } from './LabelSheet';
 
 const QUICK = ['ガソリンスタンド', '駐車場', 'コンビニ', '道の駅', 'カフェ', 'ラーメン', '温泉', 'トイレ'];
 /** 最初の画面に並べるラベルの数。残りは「すべてのラベル」で開く。 */
@@ -18,7 +19,13 @@ type Result =
   /** typing = 打っている間の候補 / searching = 先に見つかったもの */
   | { kind: 'typing' | 'searching' | 'done'; places: Place[] };
 
-export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels(): void }) {
+interface Props {
+  onClose(): void;
+  onLabel(place: LabelTarget): void;
+  onImport(): void;
+}
+
+export function SearchSheet({ onClose, onLabel, onImport }: Props) {
   const { fix } = useGeo();
   const { engine } = useSettings();
   const [query, setQuery] = useState('');
@@ -121,7 +128,7 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
             {found.map((label) => row(label, label))}
           </ul>
         )}
-        {result.kind === 'idle' && found.length === 0 && labels.length > 0 && (
+        {result.kind === 'idle' && found.length === 0 && (labels.length > 0 || fix) && (
           <div className="quick quick--labels">
             {first.map((label) => (
               <button type="button" key={`${label.name} ${placeKey(label)}`} onClick={() => choose(label)}>
@@ -135,6 +142,19 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
             {labels.length > first.length && (
               <button type="button" onClick={() => setResult({ kind: 'labels' })}>
                 すべてのラベル（{labels.length}）
+              </button>
+            )}
+            {fix && (
+              <button
+                type="button"
+                className="quick-add"
+                onClick={() => {
+                  onClose();
+                  onLabel(placeHere(fix));
+                }}
+              >
+                <TagIcon of={undefined} />
+                現在地にラベルを付ける
               </button>
             )}
           </div>
@@ -171,7 +191,7 @@ export function SearchSheet({ onClose, onLabels }: { onClose(): void; onLabels()
         )}
         {result.kind === 'done' && places.length === 0 && found.length === 0 && <p className="status">見つかりませんでした。別の言葉で試してください。</p>}
         {labels.length === 0 && result.kind === 'idle' && (
-          <button type="button" className="text-button" onClick={onLabels}>
+          <button type="button" className="text-button" onClick={onImport}>
             Googleマップのラベルを取り込む
           </button>
         )}

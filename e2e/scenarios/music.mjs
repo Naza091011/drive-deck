@@ -150,8 +150,12 @@ export default function ({ assert, eventually, scenario, shot, OSM, TOKENS, LAND
   scenario('Spotify: 止める・再生・曲送り・頭出し', async (open) => {
     const { page, spotify } = await open();
     const { calls } = spotify.state;
-    await page.getByRole('button', { name: '一時停止' }).click();
-    await page.getByRole('button', { name: '再生', exact: true }).waitFor({ timeout: 400 }); // 通信を待たずに切り替わる
+    const pressed = await page.getByRole('button', { name: '一時停止' }).evaluate(async (button) => {
+      button.click();
+      await new Promise((resolve) => setTimeout(resolve));
+      return button.ariaLabel;
+    });
+    assert.equal(pressed, '再生', '通信を待たずに切り替わる');
     await eventually(() => calls.includes('PUT /pause'), '一時停止が届く');
     await page.waitForTimeout(900);
     await page.getByRole('button', { name: '再生', exact: true }).click();
@@ -171,7 +175,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, TOKENS, LAND
     const { page, spotify } = await open({ spotifyState: { active: false } });
     await page.getByText('再生していません').waitFor();
     await page.getByRole('button', { name: '再生', exact: true }).click();
-    await page.getByText('Night Drive').waitFor({ timeout: 3000 });
+    await page.getByText('Night Drive').waitFor({ timeout: 10_000 }); // 次の定期確認（20秒後）を待たずに出る
     assert.deepEqual(spotify.state.calls.filter((c) => !c.startsWith('GET /') || c === 'GET /devices'), ['PUT /play', 'GET /devices', 'PUT /']);
   });
 

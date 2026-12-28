@@ -47,6 +47,9 @@ export const prepareSearch = (): void => {
   if (!usesGoogle()) warmUp();
 };
 
+/** 地図の、名前のない所を押したときの呼び名 */
+export const UNNAMED = '地図で選んだ場所';
+
 export const placeKey = (p: Place): string => p.placeId ?? `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
 
 const ROUTE_TTL_MS = 5 * 60_000;

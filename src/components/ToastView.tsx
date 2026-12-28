@@ -9,12 +9,17 @@ export function ToastView() {
   return (
     <div className="toast" role="status">
       <span>{message}</span>
-      {action && (
-        <a className="toast-action" href={action.href} onClick={action.onClick}>
-          {action.label}
-        </a>
-      )}
-      <button type="button" onClick={hideToast} aria-label="閉じる">
+      {action &&
+        (action.href ? (
+          <a className="toast-action" href={action.href} onClick={action.onClick}>
+            {action.label}
+          </a>
+        ) : (
+          <button type="button" className="toast-action" onClick={action.onClick}>
+            {action.label}
+          </button>
+        ))}
+      <button type="button" className="toast-close" onClick={hideToast} aria-label="閉じる">
         <CloseIcon />
       </button>
     </div>

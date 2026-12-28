@@ -27,6 +27,15 @@ export const LabelIcon = ({ of: label }: { of: Pick<Label, 'kind'> }) => (
     <path fillRule="evenodd" d={shapeOf(label)} />
   </svg>
 );
+/** ラベルを付ける。もう付いていれば、その印。 */
+export const TagIcon = ({ of: label }: { of: Pick<Label, 'kind'> | undefined }) =>
+  label ? (
+    <LabelIcon of={label} />
+  ) : (
+    <svg {...line} width={20} height={20}>
+      <path d="M6.5 3.5h11a1 1 0 0 1 1 1V20L12 15.6 5.5 20V4.5a1 1 0 0 1 1-1zM12 6.7v5.6M9.2 9.5h5.6" />
+    </svg>
+  );
 export const LocateIcon = (p: P) => (
   <svg {...line} {...p}>
     <circle cx="12" cy="12" r="7" />

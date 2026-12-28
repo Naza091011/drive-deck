@@ -13,7 +13,7 @@ import { Landmarks } from '../lib/osm/landmarks';
 import { labelOf } from '../lib/osm/search';
 import { CREDIT, hubFilter, mapStyle, poiFilter, TILES } from '../lib/osm/style';
 import { pointAt, slice, type Line } from '../lib/osm/track';
-import { placeKey } from '../lib/places';
+import { placeKey, UNNAMED } from '../lib/places';
 import { useTheme } from '../lib/theme';
 import { isSame, select, useTrip } from '../lib/trip';
 import type { MapViewProps } from './MapCard';
@@ -106,7 +106,7 @@ export default function OsmMap({ compact, follow, onFollow, recenter, onReady, o
       if (hit?.geometry.type === 'Point') {
         const [lng, lat] = hit.geometry.coordinates as [number, number];
         select({ name: String(hit.properties.name).normalize('NFKC'), category: labelOf(String(hit.properties.subclass)), lat, lng });
-      } else select({ name: '地図で選んだ場所', lat: lngLat.lat, lng: lngLat.lng });
+      } else select({ name: UNNAMED, lat: lngLat.lat, lng: lngLat.lng });
     });
 
     /* 電波が悪くて欠けたところは、つながってから取り直す */
