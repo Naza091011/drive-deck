@@ -8,6 +8,8 @@ const APP = 'drive-deck-__VERSION__';
 const LIGHTS = 'drive-deck-lights';
 const PLACES = 'drive-deck-places-__PLACES__';
 const KEPT = [APP, LIGHTS, PLACES];
+/** 前の版の保存か。同じ github.io に置いたほかのアプリの保存も一覧に出てくるので、名前で見分ける。 */
+const isOld = (key) => /^drive-deck-(v1|[0-9a-f]{12}|places-.+)$/.test(key) && !KEPT.includes(key);
 
 self.addEventListener('install', (event) => {
   // 地図の部品はあとから読み込まれるので、起動に要るものと一緒に先に取っておく
@@ -20,7 +22,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => !KEPT.includes(key)).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter(isOld).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

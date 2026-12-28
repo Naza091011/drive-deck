@@ -195,6 +195,26 @@ export default function ({ assert, eventually, scenario, shot, GOOGLE, OSM, LAND
     await page.getByText('Night Drive').waitFor();
   });
 
+  scenario('自分の古い保存だけを片付けて、同じ場所にあるほかのアプリの保存は残す', async (open) => {
+    // 保存を片付けるのは sw.js が動き始めるときなので、先に並べておいてから始める
+    const { page } = await open({ init: () => {
+      const { register } = ServiceWorkerContainer.prototype;
+      window.startWorker = () => register.call(navigator.serviceWorker, './sw.js');
+      ServiceWorkerContainer.prototype.register = () => Promise.reject(new Error('まだ始めない'));
+    } });
+    const others = ['my-app-0123456789ab', 'my-app-lights', 'drive-deck-bike-0123456789ab', 'drive-deck-bike-lights'];
+    const old = ['drive-deck-v1', 'drive-deck-0123456789ab', 'drive-deck-places-2020-01-01-abcdef'];
+    const left = await page.evaluate(async (names) => {
+      for (const name of names) await (await caches.open(name)).put('./mark', new Response(name));
+      const { installing } = await window.startWorker();
+      await new Promise((done) => installing.addEventListener('statechange', () => installing.state === 'activated' && done()));
+      return caches.keys();
+    }, [...others, ...old]);
+    assert.deepEqual(others.filter((name) => !left.includes(name)), [], 'ほかのアプリの保存が消えた');
+    assert.deepEqual(old.filter((name) => left.includes(name)), [], '自分の古い保存が残っている');
+    assert.equal(left.filter((name) => /^drive-deck-[0-9a-f]{12}$/.test(name)).length, 1, `今の版の保存がある（${left}）`);
+  });
+
   scenario('はじめて開いたとき', async (open) => {
     const { page } = await open({ settings: null, tokens: null, locationAllowed: false });
     await page.getByText('まずホーム画面に追加').waitFor();
