@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { arrange, findLabels, forgetImported, getLabels, importLabels, labelAt, LabelFileError, parseLabels, putLabel, readLabels, removeLabel } from '../src/lib/labels';
+import { arrange, backUpLabels, findLabels, forgetImported, getLabels, importLabels, labelAt, LabelFileError, parseLabels, putLabel, readLabels, removeLabel, restoreLabels } from '../src/lib/labels';
 import { openZip } from '../src/lib/zip';
 import { LABELS_JSON, makeZip, STARRED_JSON, TAKEOUT } from './fixtures/takeout';
 
@@ -71,6 +71,60 @@ describe('自分で付けるラベル', () => {
     expect(shown()).toEqual(['自宅 35.4', 'いつもの海 35.3', '友達の新しい家 35.5']);
     forgetImported();
     expect(shown()).toEqual(['自宅 35.4', 'いつもの海 35.3']);
+  });
+
+  describe('控え', () => {
+    const clear = () => getLabels().forEach(removeLabel);
+    const backUp = async () => {
+      let file!: File;
+      expect(await backUpLabels(async (given) => ((file = given), true))).toBe(true);
+      return file;
+    };
+    const restore = async (file: File) => {
+      const { labels, backup } = await readLabels(file);
+      return restoreLabels(labels, backup!);
+    };
+
+    it('控えを作って、空のところに戻すと、まったく同じになる', async () => {
+      importLabels(parseLabels(LABELS_JSON)!.labels);
+      putLabel(place(35.1, '地図で選んだ場所', '東京都 千代田区 丸の内1-9-1'), 'Home');
+      putLabel(place(35.123456789012), '🏖️ "いつもの" 海 \\ <b>');
+      const labels = getLabels();
+      const file = await backUp();
+      expect(file.name).toMatch(/^Drive Deckのラベル \d{4}-\d\d-\d\d\.json$/);
+      clear();
+      const { added, undo } = await restore(file);
+      expect(added).toBe(6);
+      expect(getLabels()).toEqual(labels);
+      importLabels([]); // Google から取り込んだものだけが入れ替わる
+      expect(getLabels()).toEqual(labels.filter((l) => l.own));
+      undo();
+      expect(getLabels()).toEqual([]);
+    });
+
+    it('いまあるラベルは残し、ないものだけを足す', async () => {
+      for (const [lat, name] of [[35.1, '自宅'], [35.2, '友達の家'], [35.3, '海']] as const) putLabel(place(lat), name);
+      const file = await backUp();
+      removeLabel(getLabels()[2]!);
+      putLabel(place(35.2), '健太の家');
+      putLabel(place(35.4), '自宅');
+      const { added, undo } = await restore(file);
+      expect(added).toBe(1);
+      expect(shown()).toEqual(['健太の家 35.2', '自宅 35.4', '海 35.3']);
+      undo();
+      expect(shown()).toEqual(['健太の家 35.2', '自宅 35.4']);
+      expect((await restore(await backUp())).added).toBe(0);
+    });
+
+    it('途中でやめたら、作ったことにしない', async () => {
+      putLabel(place(35.1), '海');
+      expect(await backUpLabels(async () => false)).toBe(false);
+      expect(getLabels()).toHaveLength(1);
+    });
+
+    it('Google のファイルとは見分ける', () => {
+      expect(parseLabels(LABELS_JSON)!.backup).toBeUndefined();
+    });
   });
 });
 

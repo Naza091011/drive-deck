@@ -1,8 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { isInstalled, isIOS } from '../lib/device';
+import { handOver, isInstalled, isIOS } from '../lib/device';
 import { getGeo, useGeo } from '../lib/geo';
 import { mapsStatus } from '../lib/google';
-import { arrange, EXPORT_PAGE, forgetImported, importLabels, LabelFileError, readLabels, useLabels, useLabelsDate } from '../lib/labels';
+import {
+  arrange,
+  backUpLabels,
+  EXPORT_PAGE,
+  forgetImported,
+  importLabels,
+  LabelFileError,
+  readLabels,
+  restoreLabels,
+  useBackup,
+  useLabels,
+  useLabelsDate,
+  type LabelFile,
+} from '../lib/labels';
 import { forgetRoutes, placeKey } from '../lib/places';
 import { cleanKey, updateSettings, useSettings, type Engine } from '../lib/settings';
 import {
@@ -15,7 +28,7 @@ import {
   unlinkSpotify,
 } from '../lib/spotify-auth';
 import { useStore } from '../lib/store';
-import { showToast } from '../lib/toast';
+import { showToast, showUndo } from '../lib/toast';
 import { clearTrip, refreshRoute } from '../lib/trip';
 import { CloseIcon, LabelIcon } from './Icons';
 import { placeHere, type LabelTarget } from './LabelSheet';
@@ -277,23 +290,6 @@ function LabelSettings({ onLabel }: { onLabel(place: LabelTarget): void }) {
   const date = useLabelsDate();
   const labels = useMemo(() => arrange(saved, getGeo().fix), [saved]);
   const [all, setAll] = useState(false);
-  const [state, setState] = useState<{ reading?: true; error?: string }>({});
-
-  const choose = async ({ currentTarget: input }: ChangeEvent<HTMLInputElement>) => {
-    const file = input.files?.[0];
-    if (!file) return;
-    setState({ reading: true });
-    try {
-      const { labels: found, skipped } = await readLabels(file);
-      importLabels(found);
-      setState({});
-      showToast({ message: `ラベルを${found.length}件、取り込みました${skipped ? `。ほかの${skipped}件は、ファイルに場所が入っていませんでした` : ''}` });
-    } catch (error) {
-      console.warn('ラベルを読めません', error);
-      setState({ error: error instanceof LabelFileError ? error.message : 'ファイルを読み取れませんでした。もう一度ダウンロードしてから選んでください。' });
-    }
-    input.value = ''; // 同じファイルを選び直せるようにする
-  };
 
   return (
     <>
@@ -324,10 +320,11 @@ function LabelSettings({ onLabel }: { onLabel(place: LabelTarget): void }) {
           現在地にラベルを付ける
         </button>
       )}
+      <LabelBackup empty={labels.length === 0} />
       <h3>Googleマップのラベルを取り込む</h3>
       <p>
         {date
-          ? `${new Date(date).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })}に取り込みました。Googleマップで付け足したときは、同じ手順で新しいファイルを選ぶと、取り込んだ分だけが入れ替わります。`
+          ? `${dayOf(date)}に取り込みました。Googleマップで付け足したときは、同じ手順で新しいファイルを選ぶと、取り込んだ分だけが入れ替わります。`
           : 'Googleマップで付けたラベルは、まとめて取り込めます。'}
       </p>
       <ol>
@@ -338,25 +335,94 @@ function LabelSettings({ onLabel }: { onLabel(place: LabelTarget): void }) {
         <li>しばらくすると（ふつうは数分）メールが届くので、中のボタンからファイルをダウンロードする</li>
         <li>「takeout-」で始まるそのファイルを、下のボタンで選ぶ（ZIPのままで大丈夫です）</li>
       </ol>
-      {state.error && (
-        <p className="error" role="alert">
-          {state.error}
-        </p>
-      )}
-      <label className="ghost file-button">
-        {state.reading ? '読み取っています…' : date ? '新しいファイルを選ぶ' : 'ファイルを選ぶ'}
-        <input type="file" accept=".zip,.json,application/zip,application/json" onChange={(event) => void choose(event)} disabled={state.reading} />
-      </label>
+      <LabelFileButton>{date ? '新しいファイルを選ぶ' : 'ファイルを選ぶ'}</LabelFileButton>
       {date && (
         <button type="button" className="ghost" onClick={forgetImported}>
           取り込んだラベルを消す
         </button>
       )}
       <p className="hint">
-        ラベルはこのiPhoneの中にだけ保存し、行き先に選んだとき以外は、どこにも送りません。ホーム画面のアイコンを消すと、ラベルも消えます。
+        ラベルはこのiPhoneの中にだけ保存し、行き先に選んだとき以外は、どこにも送りません。控えのファイルには、自宅などの場所が入っています。
       </p>
     </>
   );
+}
+
+const dayOf = (time: number) => new Date(time).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' });
+
+/** ラベルの控えを作る・戻す */
+function LabelBackup({ empty }: { empty: boolean }) {
+  const backup = useBackup();
+  const state = backup
+    ? `${dayOf(backup.at)}${backup.complete ? 'の控えに、いまのラベルが全部入っています。' : 'に控えを作ったあと、ラベルが変わっています。'}`
+    : 'ラベルは、ホーム画面のアイコンを消すと一緒に消えます。ファイルに控えておくと、あとで戻せます。';
+
+  return (
+    <>
+      <h3>ラベルの控え</h3>
+      <p>{empty ? '前に作った控えのファイルを選ぶと、ラベルが戻ります。' : state}</p>
+      {!empty && !backup?.complete && (
+        <p>「控えを作る」を押して、「“ファイル”に保存」を選んでください。iCloud Driveに入れておくと、iPhoneを替えても戻せます。</p>
+      )}
+      <div className="pair">
+        {!empty && (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => void backUpLabels(handOver).then((done) => done && showToast({ message: 'ラベルの控えを作りました' }, 2_500))}
+          >
+            控えを作る
+          </button>
+        )}
+        <LabelFileButton wrong="このファイルは、ラベルの控えではないようです。「Drive Deckのラベル」で始まるファイルを選んでください。">控えから戻す</LabelFileButton>
+      </div>
+    </>
+  );
+}
+
+/** ラベルのファイルを選ぶボタン。控えか Google の書き出しかは、中身で見分ける。 */
+function LabelFileButton({ children, wrong }: { children: string; wrong?: string }) {
+  const [state, setState] = useState<{ reading?: true; error?: string }>({});
+
+  const choose = async ({ currentTarget: input }: ChangeEvent<HTMLInputElement>) => {
+    const file = input.files?.[0];
+    if (!file) return;
+    setState({ reading: true });
+    try {
+      takeLabels(await readLabels(file));
+      setState({});
+    } catch (error) {
+      console.warn('ラベルを読めません', error);
+      setState({ error: wrong ?? (error instanceof LabelFileError ? error.message : 'ファイルを読み取れませんでした。もう一度ダウンロードしてから選んでください。') });
+    }
+    input.value = ''; // 同じファイルを選び直せるようにする
+  };
+
+  return (
+    <>
+      {state.error && (
+        <p className="error" role="alert">
+          {state.error}
+        </p>
+      )}
+      <label className="ghost file-button">
+        {state.reading ? '読み取っています…' : children}
+        <input type="file" accept=".zip,.json,application/zip,application/json" onChange={(event) => void choose(event)} disabled={state.reading} />
+      </label>
+    </>
+  );
+}
+
+/** ファイルから読み取ったラベルを入れて、知らせる。 */
+function takeLabels({ labels, skipped, backup }: LabelFile): void {
+  if (!backup) {
+    importLabels(labels);
+    showToast({ message: `ラベルを${labels.length}件、取り込みました${skipped ? `。ほかの${skipped}件は、ファイルに場所が入っていませんでした` : ''}` });
+    return;
+  }
+  const { added, undo } = restoreLabels(labels, backup);
+  if (added) showUndo(`控えから、ラベルを${added}件入れました`, undo);
+  else showToast({ message: '控えのラベルは、もう全部あります' });
 }
 
 function CopyBox({ text }: { text: string }) {

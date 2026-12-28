@@ -9,6 +9,25 @@ export const isInstalled =
   (navigator as { standalone?: boolean }).standalone === true ||
   matchMedia('(display-mode: standalone)').matches;
 
+/** ファイルを渡す。iPhone では「“ファイル”に保存」などを選ぶ画面が出る。途中でやめたら false。 */
+export async function handOver(file: File): Promise<boolean> {
+  const data = { files: [file] };
+  if (isIOS && navigator.canShare?.(data)) {
+    try {
+      await navigator.share(data);
+      return true;
+    } catch (error) {
+      // やめたとき・もう画面が出ているとき。ほかの失敗なら、ダウンロードに切り替える
+      if (['AbortError', 'InvalidStateError'].includes((error as Error).name)) return false;
+      console.warn('共有の画面を出せません', error);
+    }
+  }
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
+}
+
 /** 運転中に画面が消えないようにする。別アプリから戻ると解除されるので取り直す。 */
 export function useWakeLock(): void {
   useEffect(() => {

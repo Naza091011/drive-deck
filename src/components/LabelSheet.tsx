@@ -3,7 +3,7 @@ import { formatDistance } from '../lib/format';
 import { distanceM, useGeo, type Fix } from '../lib/geo';
 import { kindOf, labelAt, putLabel, removeLabel, tidyName, useLabels } from '../lib/labels';
 import { UNNAMED, type Place } from '../lib/places';
-import { hideToast, showToast } from '../lib/toast';
+import { showUndo } from '../lib/toast';
 import { renameDestination } from '../lib/trip';
 import { CloseIcon, LabelIcon } from './Icons';
 
@@ -15,7 +15,6 @@ export const placeHere = ({ lat, lng, accuracy }: Fix): LabelTarget => ({ name: 
 
 /** 位置のずれがこれより大きいときは、違う場所に付くかもしれないと伝える */
 const ROUGH_M = 25;
-const UNDO_MS = 8_000;
 
 /** 場所に名前（ラベル）を付ける。もう付いていれば、名前を直すか消す。 */
 export function LabelSheet({ place, onClose }: { place: LabelTarget; onClose(): void }) {
@@ -30,7 +29,7 @@ export function LabelSheet({ place, onClose }: { place: LabelTarget; onClose(): 
   const choices = ['自宅', '職場', ...(known ? [place.name] : [])].filter((choice) => choice !== old?.name);
 
   const finish = (message: string, undo: () => void) => {
-    showToast({ message, action: { label: '元に戻す', onClick: () => (undo(), hideToast()) } }, UNDO_MS);
+    showUndo(message, undo);
     onClose();
   };
   const save = (text: string) => {

@@ -22,6 +22,8 @@ interface Saved {
   /** Google から取り込んだ時刻。取り込んでいなければ null。 */
   at: number | null;
   labels: Label[];
+  /** 最後に作った控え。digest がいまのラベルと違えば、控えを作ったあとに変わっている。 */
+  backup?: { at: number; digest: string };
 }
 
 /** ラベルの印。24×24 の枠に描いた形。 */
@@ -54,9 +56,9 @@ function save(next: Saved | null): void {
 }
 
 /** 変えた後の一覧を保存して、元に戻すための関数を返す。 */
-function change(labels: Label[]): () => void {
+function change(labels: Label[], at = store.get()?.at ?? null): () => void {
   const before = store.get();
-  save({ at: before?.at ?? null, labels });
+  save({ ...before, at, labels });
   return () => save(before);
 }
 
@@ -83,15 +85,52 @@ export const removeLabel = (label: Label): (() => void) => change(getLabels().fi
 
 const own = () => getLabels().filter((label) => label.own);
 
-/** Google から取り込んだものを入れ替える。この画面で付けたものは残し、場所や「自宅」「職場」が重なれば、そちらを使う。 */
-export function importLabels(found: Label[]): void {
-  const mine = own();
-  const isNew = (label: Label) => !labelAt(mine, label) && !(label.kind && mine.some(({ kind }) => kind === label.kind));
-  save({ at: Date.now(), labels: [...mine, ...found.filter(isNew)] });
-}
+/** いまあるものに、ないものだけを足す。場所や「自宅」「職場」が重なれば、いまあるほうを使う。 */
+const merge = (kept: Label[], found: Label[]): Label[] => [
+  ...kept,
+  ...found.filter((label) => !labelAt(kept, label) && !(label.kind && kept.some(({ kind }) => kind === label.kind))),
+];
+
+/** Google から取り込んだものを入れ替える。この画面で付けたものは残す。 */
+export const importLabels = (found: Label[]): void => void change(merge(own(), found), Date.now());
 
 /** Google から取り込んだものだけを消す。 */
-export const forgetImported = (): void => save({ at: null, labels: own() });
+export const forgetImported = (): void => void change(own(), null);
+
+const digest = (labels: Label[]): string => labels.map((label) => `${placeKey(label)} ${label.name}`).sort().join('\n');
+
+/** 最後に作った控えの時刻と、いまのラベルが全部入っているか。 */
+export function useBackup(): { at: number; complete: boolean } | null {
+  const saved = useStore(store);
+  return saved?.backup ? { at: saved.backup.at, complete: saved.backup.digest === digest(saved.labels) } : null;
+}
+
+/** 控えのファイルを作り、handOver で渡す。途中でやめたら false。 */
+export async function backUpLabels(handOver: (file: File) => Promise<boolean>): Promise<boolean> {
+  const { at: imported = null, labels = NONE } = store.get() ?? {};
+  const made = Date.now();
+  // Google の書き出しと同じ形（GeoJSON）なので、同じ読み方で戻せる
+  const features = labels.map(({ lat, lng, name, address, own }) => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [lng, lat] },
+    properties: { name, address, own },
+  }));
+  const text = JSON.stringify({ type: 'FeatureCollection', driveDeck: { made, imported }, features }, null, 2);
+  const day = new Date(made).toLocaleDateString('sv-SE'); // 2026-01-31 の形になる
+  if (!(await handOver(new File([text], `Drive Deckのラベル ${day}.json`, { type: 'application/json' })))) return false;
+  const saved = store.get();
+  save(saved && { ...saved, backup: { at: made, digest: digest(labels) } });
+  return true;
+}
+
+/** 控えから戻す。いまあるラベルは残す。足した数と、元に戻すための関数を返す。 */
+export function restoreLabels(found: Label[], { made, imported }: Backup): { added: number; undo(): void } {
+  const before = getLabels();
+  const undo = change(merge(before, found), store.get()?.at ?? imported);
+  const saved = store.get();
+  if (!saved?.backup || saved.backup.at < made) save(saved && { ...saved, backup: { at: made, digest: digest(found) } });
+  return { added: getLabels().length - before.length, undo };
+}
 
 /** 画面にそのまま出せる説明 */
 export class LabelFileError extends Error {}
@@ -100,9 +139,16 @@ export interface LabelFile {
   labels: Label[];
   /** ファイルに場所が入っていなくて、使えないラベルの数 */
   skipped: number;
+  /** Google の書き出しではなく、この画面で作った控えのとき */
+  backup?: Backup;
+}
+interface Backup {
+  made: number;
+  /** 控えを作ったときの、Google から取り込んだ時刻 */
+  imported: number | null;
 }
 
-/** 書き出したファイル（ZIP のままでも、中の JSON でもよい）からラベルを読む。 */
+/** 控えか、Google の書き出し（ZIP のままでも、中の JSON でもよい）からラベルを読む。 */
 export async function readLabels(file: Blob): Promise<LabelFile> {
   const entries = await openZip(file);
   if (!entries) {
@@ -122,7 +168,7 @@ export async function readLabels(file: Blob): Promise<LabelFile> {
 
 interface Feature {
   geometry?: { coordinates?: unknown } | null;
-  properties?: { name?: unknown; address?: unknown } | null;
+  properties?: { name?: unknown; address?: unknown; own?: unknown } | null;
 }
 
 /** ラベルの一覧でなければ null。 */
@@ -133,22 +179,23 @@ export function parseLabels(text: string): LabelFile | null {
   } catch {
     return null;
   }
-  const { features } = (data ?? {}) as { features?: unknown };
+  const { features, driveDeck } = (data ?? {}) as { features?: unknown; driveDeck?: Backup };
   if (!Array.isArray(features)) return null;
   const named = (features as (Feature | null)[]).filter((f) => typeof f?.properties?.name === 'string' && f.properties.name.trim());
   const labels = named.flatMap((f) => toLabel(f!) ?? []);
-  return labels.length > 0 ? { labels, skipped: named.length - labels.length } : null;
+  return labels.length > 0 ? { labels, skipped: named.length - labels.length, ...(driveDeck && { backup: driveDeck }) } : null;
 }
 
 function toLabel({ geometry, properties }: Feature): Label | null {
   const [lng, lat] = Array.isArray(geometry?.coordinates) ? (geometry.coordinates as unknown[]) : [];
   if (typeof lat !== 'number' || typeof lng !== 'number' || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
   if (lat === 0 && lng === 0) return null; // Google は、場所が分からないものをこう書く
+  const own = properties?.own === true;
   const written = tidyName(String(properties?.name));
-  const name = /^home$/i.test(written) ? '自宅' : /^work$/i.test(written) ? '職場' : written; // Google の表示言語で変わる
+  const name = own ? written : /^home$/i.test(written) ? '自宅' : /^work$/i.test(written) ? '職場' : written; // Google の表示言語で変わる
   const address = typeof properties?.address === 'string' ? formatAddress(properties.address) : '';
   const kind = kindOf(name);
-  return { name, lat, lng, ...(address && { address }), ...(kind && { kind }) };
+  return { name, lat, lng, ...(address && { address }), ...(kind && { kind }), ...(own && { own }) };
 }
 
 /** 自宅・職場・近い順 */

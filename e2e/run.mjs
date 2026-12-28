@@ -11,7 +11,10 @@ mkdirSync(SHOTS, { recursive: true });
 const server = await preview({ root: new URL('..', import.meta.url).pathname, preview: { port: 4199, strictPort: true }, logLevel: 'silent' });
 const URL_BASE = 'http://localhost:4199/';
 // 地図は WebGL で描くので、画面のない機械ではソフトウェアで描かせる
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  env: { ...process.env, LC_ALL: 'C.UTF-8' }, // 日本語の名前でダウンロードできるように
+});
 
 const KEYS = { spotifyClientId: 'fake-client', anthropicKey: 'sk-ant-fake', navMethod: 'link', theme: 'day' };
 /** Google マップを選んでいる人 */

@@ -174,6 +174,96 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     assert.equal(await rows.count(), 2);
   });
 
+  /** iPhone の共有の画面の代わり。渡されたファイルを覚えておく。 */
+  const share = () => {
+    window.__shared = [];
+    Navigator.prototype.canShare = ({ files }) => files.length > 0;
+    Navigator.prototype.share = async ({ files: [given], ...rest }) => {
+      if (window.__shareFails) throw new DOMException('', window.__shareFails);
+      window.__shared.push({ name: given.name, type: given.type, data: await given.text(), rest: Object.keys(rest) });
+    };
+  };
+  const openSettings = async (page) => {
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    const section = page.locator('#set-labels');
+    await section.evaluate((e) => e.scrollIntoView());
+    return section;
+  };
+
+  scenario('ラベル: 控えを作ると、アイコンを消したあとでも戻せる', async (open) => {
+    const mine = MINE.map((l) => (l.kind === 'work' ? l : { ...l, own: true })); // 職場だけは Google から取り込んだもの
+    const { page, hosts } = await open({ gps: at(), init: share, storage: stored(mine) });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    let section = await openSettings(page);
+    const make = section.getByRole('button', { name: '控えを作る' });
+    await section.getByText('ホーム画面のアイコンを消すと一緒に消えます').waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, '80-backup');
+
+    await page.evaluate(() => (window.__shareFails = 'AbortError'));
+    await make.click(); // 共有の画面を閉じてやめた
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.toast').count(), 0);
+    await section.getByText('ホーム画面のアイコンを消すと一緒に消えます').waitFor();
+
+    await page.evaluate(() => (window.__shareFails = ''));
+    await make.click();
+    await page.getByText('ラベルの控えを作りました').waitFor();
+    await section.getByText('の控えに、いまのラベルが全部入っています').waitFor();
+    const [{ name, type, data, rest }] = await page.evaluate(() => window.__shared);
+    assert.match(name, /^Drive Deckのラベル \d{4}-\d\d-\d\d\.json$/);
+    assert.deepEqual([type, rest], ['application/json', []]);
+    await page.waitForTimeout(300);
+    await shot(page, '81-backup-made');
+
+    await section.getByRole('button', { name: '友達の家を直す' }).click();
+    await naming(page, 'ラベルを直す').getByRole('button', { name: 'このラベルを消す' }).click();
+    await section.getByText('に控えを作ったあと、ラベルが変わっています').waitFor();
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    await section.getByText('の控えに、いまのラベルが全部入っています').waitFor();
+
+    // アイコンを消して、入れ直した
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    section = await openSettings(page);
+    await section.getByText('前に作った控えのファイルを選ぶと、ラベルが戻ります').waitFor();
+    assert.equal(await make.count(), 0);
+    const pick = section.getByLabel('控えから戻す');
+    await pick.setInputFiles(file('写真', 'IMG_0001.json', 'application/json'));
+    await section.getByRole('alert').filter({ hasText: '「Drive Deckのラベル」で始まるファイル' }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, '82-backup-wrong');
+    await pick.setInputFiles(file(data, name, type));
+    await page.getByText('控えから、ラベルを3件入れました').waitFor();
+    assert.equal(await section.getByRole('alert').count(), 0);
+    assert.deepEqual(await labelsIn(page), mine, 'まったく同じに戻る');
+    await section.getByText('の控えに、いまのラベルが全部入っています').waitFor();
+    await section.getByRole('button', { name: '取り込んだラベルを消す' }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, '83-backup-restored');
+    await page.getByRole('button', { name: '元に戻す' }).click();
+    assert.deepEqual(await labelsIn(page), []);
+    await pick.setInputFiles(file(data, name, type));
+    await page.getByText('控えから、ラベルを3件入れました').waitFor();
+    await pick.setInputFiles(file(data, name, type));
+    await page.getByText('控えのラベルは、もう全部あります').waitFor();
+    assert.equal((await labelsIn(page)).length, 3);
+    assert.deepEqual([...hosts].filter((h) => /drive|google|icloud/.test(h)), [], 'どこにも送らない');
+  });
+
+  scenario('ラベル: 共有の画面が使えなければ、控えをダウンロードする', async (open) => {
+    const { page } = await open({ gps: at(), storage: stored(MINE) });
+    await page.locator('.me').waitFor({ state: 'attached' });
+    const section = await openSettings(page);
+    const download = page.waitForEvent('download');
+    await section.getByRole('button', { name: '控えを作る' }).click();
+    assert.match((await download).suggestedFilename(), /^Drive Deckのラベル \d{4}-\d\d-\d\d\.json$/);
+    const chunks = [];
+    for await (const chunk of await (await download).createReadStream()) chunks.push(chunk);
+    assert.deepEqual(JSON.parse(Buffer.concat(chunks)).features.map((f) => f.properties.name), ['友達の家', '職場', '自宅']);
+    await page.getByText('ラベルの控えを作りました').waitFor();
+  });
+
   scenario('ラベル: 走っている間も、今いる所に付けられて、案内は続く', async (open) => {
     const { umihotaru } = ROUTES;
     const { page, map, ride } = await open({ gps: umihotaru.at(0, { speed: 0 }), storage: { 'drive-deck.trip': { at: Date.now(), engine: 'osm', trip: { candidates: [], drivingSince: null, selected: { name: umihotaru.name, lat: umihotaru.lat, lng: umihotaru.lng } } } } });

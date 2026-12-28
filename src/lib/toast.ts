@@ -19,3 +19,7 @@ export function hideToast(): void {
   clearTimeout(timer);
   toast.set(null);
 }
+
+/** 変えたことを知らせて、しばらくの間「元に戻す」を出す。 */
+export const showUndo = (message: string, undo: () => void): void =>
+  showToast({ message, action: { label: '元に戻す', onClick: () => (undo(), hideToast()) } }, 8_000);

@@ -2046,6 +2046,22 @@ input::-webkit-search-cancel-button {
   justify-self: stretch;
 }
 
+/* 横に並べるボタン。注意の文は、その上に出す。 */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.pair .error {
+  grid-column: 1 / -1;
+  order: -1;
+}
+
+.setting .error {
+  padding: 0;
+}
+
 .file-button {
   position: relative;
   cursor: pointer;
