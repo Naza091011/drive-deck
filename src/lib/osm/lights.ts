@@ -1,5 +1,6 @@
 import { distanceM, type LatLng } from '../geo';
 import { inside, type Guide, type Light, type Range } from './route';
+import { pointAt } from './track';
 
 /**
  * 全国の信号の位置（scripts/lights.py が作ったファイル）を読み、これから走る道の上にあるものを数える。
@@ -154,17 +155,20 @@ function loadJunctions(): Promise<Junction[]> {
   return junctions;
 }
 
+/** `limit` m 以内で、いちばん近い所の名前 */
+function nearestName(list: Junction[], where: LatLng, limit: number, pattern: RegExp): string | undefined {
+  let best: { name: string; away: number } | null = null;
+  for (const [lat, lng, name] of list) {
+    if (Math.abs(lat - where.lat) > 0.02 || Math.abs(lng - where.lng) > 0.02) continue;
+    const away = distanceM(where, { lat, lng });
+    if (away <= limit && pattern.test(name) && away < (best?.away ?? Infinity)) best = { name, away };
+  }
+  return best?.name;
+}
+
 /** 案内板のデータに名前がない入口・出口に、近くの IC の名前を付ける。 */
 export function nameSteps(guide: Guide, list: Junction[]): Guide {
-  const nearest = (where: LatLng, limit: number, pattern: RegExp) => {
-    let best: { name: string; away: number } | null = null;
-    for (const [lat, lng, name] of list) {
-      if (Math.abs(lat - where.lat) > 0.02 || Math.abs(lng - where.lng) > 0.02) continue;
-      const away = distanceM(where, { lat, lng });
-      if (away <= limit && pattern.test(name) && away < (best?.away ?? Infinity)) best = { name, away };
-    }
-    return best?.name;
-  };
+  const nearest = (where: LatLng, limit: number, pattern: RegExp) => nearestName(list, where, limit, pattern);
   const steps = guide.steps.map((step) => {
     if (step.sign) return step;
     // 入口は本線まで離れているので広く探す。都市高速の細かい出口と取り違えないように、IC だけにする。
@@ -177,6 +181,21 @@ export function nameSteps(guide: Guide, list: Junction[]): Guide {
     return sign ? { ...step, sign } : step;
   });
   return { ...guide, steps };
+}
+
+const WAY_OUT = /IC|JCT|ジャンクション|インター|出口|出入口|ランプ/;
+/** 休憩する所や、ETC がないと出られない所 */
+const NOT_OUT = /SA|PA|サービスエリア|パーキングエリア|スマート|SIC/;
+
+/** `from`〜`to` m の高速で、下りたり別の高速へ移ったりできる所の道のり */
+export async function exitsOn(path: LatLng[], guide: Guide, from: number, to: number): Promise<number[]> {
+  const joints = (guide.joints ?? []).filter(([at, open]) => open && at >= from && at < to && inside(guide.highways, at));
+  if (joints.length === 0) return [];
+  const list = await loadJunctions().catch(() => []);
+  return joints.map(([at]) => at).filter((at) => {
+    const name = nearestName(list, pointAt({ path, along: guide.along }, at), 80, /./);
+    return !!name && WAY_OUT.test(name) && !NOT_OUT.test(name);
+  });
 }
 
 /** 道案内に、信号と IC の名前を足す。読めなくても道案内そのものは使えるので、読めた分だけを足す。 */

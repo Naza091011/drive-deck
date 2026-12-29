@@ -1,5 +1,6 @@
 import { distanceM, type LatLng } from './geo';
 import * as google from './google';
+import type { Detour } from './osm/detour';
 import { warmUp } from './osm/find';
 import type { Guide } from './osm/route';
 import { searchPlaces as searchOsm, suggestPlaces as suggestOsm } from './osm/search';
@@ -26,6 +27,8 @@ export interface RouteInfo {
   at: number;
   /** 曲がり角ごとの案内。Google のルートにはない（利用規約で、案内を自作することが禁じられている）。 */
   guide?: Guide;
+  /** 「迂回」で避けている所。道を外れて引き直すときも避ける。 */
+  avoid?: LatLng[];
 }
 
 /**
@@ -80,5 +83,5 @@ export function computeRoute(origin: LatLng, to: Place): Promise<RouteInfo> {
 }
 
 /** 走りながら引き直すルート。いまの場所と向きから計算する。 */
-export const recomputeRoute = (origin: LatLng, heading: number | null, to: Place): Promise<RouteInfo> =>
-  requestOsmRoute(origin, to, heading);
+export const recomputeRoute = (origin: LatLng, heading: number | null, to: Place, detour?: Partial<Detour>): Promise<RouteInfo> =>
+  requestOsmRoute(origin, to, heading, detour);

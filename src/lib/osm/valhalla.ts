@@ -1,6 +1,7 @@
 import { getSettings } from '../settings';
 import type { LatLng } from '../geo';
 import type { Place, RouteInfo } from '../places';
+import type { Detour } from './detour';
 import { inTurn } from './turns';
 import { readRoute, type ApiRoute } from './route';
 
@@ -18,13 +19,17 @@ const wait = inTurn(1_050);
 const COSTING = { maneuver_penalty: 25, use_living_streets: 0, use_tracks: 0, service_penalty: 60 };
 const NO_TOLLS = { use_tolls: 0, use_highways: 0.3 };
 
-export function routeRequest(origin: LatLng, to: LatLng, heading: number | null, tolls: boolean) {
+/** 走っている向きを伝えて、すぐ U ターンさせるルートを避ける。 */
+const facing = (bearing: number) => ({ heading: Math.round(bearing) % 360, heading_tolerance: 60 });
+
+export function routeRequest(origin: LatLng, to: LatLng, heading: number | null, tolls: boolean, { through, avoid = [] }: Partial<Detour> = {}) {
   return {
     locations: [
-      // 走っている向きを伝えて、すぐ U ターンさせるルートを避ける
-      { lat: origin.lat, lon: origin.lng, ...(heading === null ? {} : { heading: Math.round(heading) % 360, heading_tolerance: 60 }) },
+      { lat: origin.lat, lon: origin.lng, ...(heading === null ? {} : facing(heading)) },
+      ...(through ? [{ lat: through.lat, lon: through.lng, type: 'through', ...facing(through.bearing) }] : []),
       { lat: to.lat, lon: to.lng },
     ],
+    ...(avoid.length > 0 ? { exclude_locations: avoid.map(({ lat, lng }) => ({ lat, lon: lng })) } : {}),
     costing: 'auto',
     costing_options: { auto: { ...COSTING, ...(tolls ? {} : NO_TOLLS) } },
     language: 'ja-JP',
@@ -34,8 +39,11 @@ export function routeRequest(origin: LatLng, to: LatLng, heading: number | null,
   };
 }
 
-export async function requestRoute(origin: LatLng, to: Place, heading: number | null): Promise<RouteInfo> {
-  const body = routeRequest(origin, to, heading, getSettings().tolls);
+/** 通信はできたが、頼んだとおりに行ける道がない */
+export class NoRoute extends Error {}
+
+export async function requestRoute(origin: LatLng, to: Place, heading: number | null, detour?: Partial<Detour>): Promise<RouteInfo> {
+  const body = routeRequest(origin, to, heading, getSettings().tolls, detour);
   const response = await wait(() =>
     fetch(API, {
       method: 'POST',
@@ -46,12 +54,16 @@ export async function requestRoute(origin: LatLng, to: Place, heading: number | 
   );
   const data = (await response.json().catch(() => null)) as { routes?: ApiRoute[]; code?: string } | null;
   const route = data?.routes?.[0];
-  if (!route) throw new Error(`車で行けるルートが見つかりませんでした（${data?.code ?? response.status}）`);
+  if (!route) {
+    const message = `車で行けるルートが見つかりませんでした（${data?.code ?? response.status}）`;
+    throw data?.code === 'NoRoute' || data?.code === 'NoSegment' ? new NoRoute(message) : new Error(message);
+  }
   return {
     durationMs: route.duration * 1000,
     distanceM: route.distance,
     ...readRoute(route),
     origin: { lat: origin.lat, lng: origin.lng },
     at: Date.now(),
+    ...(detour?.avoid?.length ? { avoid: detour.avoid } : {}),
   };
 }

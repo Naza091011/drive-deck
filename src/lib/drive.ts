@@ -4,8 +4,10 @@ import { enrich } from './osm/lights';
 import { advancePace, EVEN, pausePace, secondsLeft, type Pace } from './osm/pace';
 import type { Guide } from './osm/route';
 import { advance, isLost, resumeTrack, startTrack, steadyHeading, type Track } from './osm/track';
+import { NoRoute } from './osm/valhalla';
 import { recomputeRoute, type RouteInfo } from './places';
 import { createStore, storage, useStore } from './store';
+import { showToast } from './toast';
 import { getTrip, isSame, onTrip, setRoute, type Destination } from './trip';
 
 /** 走行中の案内の状態。位置が届くたびに新しくなる。 */
@@ -57,6 +59,7 @@ function update(): void {
   const route = selected?.route;
   if (route?.guide) void addLights(selected!, route);
   if (!selected || !drivingSince || !route?.guide) {
+    left = [];
     store.set(null);
     return;
   }
@@ -80,7 +83,48 @@ function update(): void {
   const arrived = (sameLine && before.arrived) || (track.joined && (total - track.progress < ARRIVED_M || near));
   const searching = !arrived && isLost(track);
   store.set({ route: { ...route, guide }, track, pace, arrived, searching, cue: arrived || searching ? null : nextCue(guide, track.progress) });
-  if (searching && fix) void reroute(selected, fix);
+  if (searching && fix && !goBack(selected, fix)) void reroute(selected, fix, route.avoid);
+}
+
+/* ---------- 別の道に変える ---------- */
+
+/** 「迂回」で離れた道と、そのときいた所。新しい順。 */
+let left: { route: Drive['route']; progress: number }[] = [];
+
+/** 案内する道を変える。`progress` は、その道のどこにいるか。 */
+function follow(target: Destination, route: RouteInfo, progress: number): void {
+  const now = store.get();
+  // まだ道に出ていないなら、新しい道でも出るまで待つ
+  if (now?.track.joined) {
+    reached = { route: route.at, progress, pace: pausePace(now.pace) };
+    storage.write(REACHED_KEY, reached);
+  }
+  setRoute(target, route);
+}
+
+/** いまいる所から始まる道に変える。戻り値を呼ぶと、元の道に戻る。 */
+export function takeDetour(target: Destination, next: RouteInfo): () => void {
+  const { route, track } = store.get()!;
+  const others = left;
+  left = [{ route, progress: track.progress }, ...others];
+  follow(target, next, 0);
+  return () => {
+    left = others;
+    follow(target, route, track.progress);
+  };
+}
+
+/** 迂回の道に曲がらず、前の道をそのまま進んでいたら、その案内に戻す。 */
+function goBack(target: Destination, fix: Fix): boolean {
+  for (const [i, { route, progress }] of left.entries()) {
+    const track = advance({ path: route.path, along: route.guide.along }, resumeTrack(progress), fix);
+    if (track.progress <= progress) continue;
+    left = left.slice(i + 1);
+    follow(target, route, track.progress);
+    showToast({ message: '曲がらずに進んだので、\n前の道に戻しました' });
+    return true;
+  }
+  return false;
 }
 
 /* ---------- 道を外れたとき ---------- */
@@ -89,11 +133,15 @@ let asking = false;
 let restUntil = 0;
 let failures = 0;
 
-async function reroute(target: Destination, fix: Fix): Promise<void> {
+async function reroute(target: Destination, fix: Fix, avoid: RouteInfo['avoid']): Promise<void> {
   if (asking || Date.now() < restUntil || document.visibilityState !== 'visible') return;
   asking = true;
   try {
-    const route = await recomputeRoute(fix, steadyHeading(fix), target);
+    const heading = steadyHeading(fix);
+    const route = await recomputeRoute(fix, heading, target, { avoid }).catch((error: unknown) => {
+      if (avoid && error instanceof NoRoute) return recomputeRoute(fix, heading, target); // 避けた道を通らないと着けない
+      throw error;
+    });
     failures = 0;
     // 待っている間に元の道へ戻っていたら、そのまま続ける
     if (store.get()?.searching && isSame(getTrip().selected, target)) setRoute(target, route);

@@ -207,6 +207,33 @@ a {
   color: var(--way);
 }
 
+.detour {
+  position: relative;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.detour:disabled {
+  color: var(--dim);
+}
+
+/* 別の道を計算している間は、ふちが回る */
+.detour[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 3px solid var(--line);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: turn 0.9s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .primary,
 .ghost {
   display: inline-flex;
@@ -2193,6 +2220,7 @@ input::-webkit-search-cancel-button {
 
 .toast span {
   flex: 1;
+  white-space: pre-line;
 }
 
 .toast-action {
@@ -2440,14 +2468,21 @@ input::-webkit-search-cancel-button {
     }
   }
 
-  /* 地図の上に出し、案内や曲のボタンを隠さない */
+  /* 地図の下端に出し、いまいる所と、案内や曲のボタンを隠さない */
   .app > .toast {
     position: relative;
     grid-area: map;
     align-self: end;
     justify-self: start;
     inset: auto;
-    margin: 0 76px 84px 24px;
+    margin: 0 76px max(calc(var(--safe-b) - 2px), 14px) 24px;
+  }
+}
+
+/* いちばん小さい iPhone（SE）の横向きでは、お知らせの文字に幅を回す。しばらくすれば消える。 */
+@media (orientation: landscape) and (max-width: 700px) {
+  .toast-action + .toast-close {
+    display: none;
   }
 }
 

@@ -350,6 +350,9 @@ export const ROUTES = {
   umihotaru: recorded('海ほたるPA', 'kamakura-kisarazu'),
   haneda: recorded('羽田空港', 'shinjuku-haneda'),
   toyota: recorded('豊田市', 'nagoya-toyota'),
+  hoshigaoka: recorded('星ヶ丘駅', 'nagoya-hoshigaoka'),
+  /** 上の道を2km走った所で「迂回」を頼んだときの返事 */
+  detour: recorded('星ヶ丘駅', 'nagoya-hoshigaoka-detour'),
 };
 
 /**

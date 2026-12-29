@@ -68,6 +68,8 @@ export interface Guide {
   clock: [at: number, seconds: number][];
   highways: Range[];
   tunnels: Range[];
+  /** 道が交わる所と、そこでほかの道へ行けるか */
+  joints?: [at: number, open: boolean][];
   /** null = まだ読めていない */
   lights: Light[] | null;
 }
@@ -76,6 +78,11 @@ export interface Guide {
 
 interface ApiIntersection {
   geometry_index: number;
+  /** 交わる道ごとに、車で入れるか */
+  entry?: boolean[];
+  /** 来た道と、進む道の番号 */
+  in?: number;
+  out?: number;
   classes?: string[];
   lanes?: { indications: string[]; valid: boolean }[];
 }
@@ -320,7 +327,16 @@ export function readRoute(route: ApiRoute): { path: LatLng[]; guide: Guide } {
     currentRoad = rawRoad(step) ?? currentRoad;
   });
 
-  return { path, guide: { steps: list, along, clock, highways: ranges('motorway'), tunnels: ranges('tunnel'), lights: null } };
+  const joints: [number, boolean][] = [];
+  for (const point of points) {
+    const where = Math.round(along[point.geometry_index]! * 10) / 10;
+    const open = !!point.entry?.some((ok, i) => ok && i !== point.in && i !== point.out);
+    const last = joints.at(-1);
+    if (last && where - last[0] < 0.5) last[1] ||= open;
+    else joints.push([where, open]);
+  }
+
+  return { path, guide: { steps: list, along, clock, highways: ranges('motorway'), tunnels: ranges('tunnel'), joints, lights: null } };
 }
 
 /** 値のない項目を落とす。 */

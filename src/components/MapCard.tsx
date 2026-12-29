@@ -1,4 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react';
+import { detour } from '../lib/detour';
 import { isInstalled, isIOS, useNow } from '../lib/device';
 import { remaining, useDrive } from '../lib/drive';
 import { formatClock, formatDistance, formatDuration } from '../lib/format';
@@ -116,6 +117,7 @@ export function MapCard({ compact, onSearch, onSettings, onLocationHelp }: Props
       {!needsKey && !compact && (
         <>
           <div className="map-tools">
+            <DetourButton />
             {selected && (
               <button type="button" className="round" onClick={onSearch} aria-label="場所を検索">
                 <SearchIcon />
@@ -155,6 +157,27 @@ function useOsmMap(enabled: boolean, onFail: () => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
   return view;
+}
+
+/** 案内中に、この先の道を避けて別の道に変える。 */
+function DetourButton() {
+  const drive = useDrive();
+  const [busy, setBusy] = useState(false);
+  if (!drive || drive.arrived) return null;
+  return (
+    <button
+      type="button"
+      className="round detour"
+      disabled={busy || drive.searching}
+      aria-busy={busy}
+      onClick={() => {
+        setBusy(true);
+        void detour().finally(() => setBusy(false));
+      }}
+    >
+      迂回
+    </button>
+  );
 }
 
 /** 案内中の到着予想。Google のルートでは、最後に計算した到着時刻に向けて減らしていく。 */
