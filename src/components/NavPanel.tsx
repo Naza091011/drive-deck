@@ -117,7 +117,12 @@ function Preview({ destination, onSearch, onLabel, driving }: PreviewProps) {
             )}
             <StartButton target={destination} />
           </div>
-          {engine === 'osm' && <GoogleMapsLink target={destination} />}
+          {engine === 'osm' && (
+            <p className="preview-note">
+              {route && <span>渋滞は含みません</span>}
+              <GoogleMapsLink target={destination} />
+            </p>
+          )}
         </>
       )}
       {driving && <StartButton target={destination} again />}

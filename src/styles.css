@@ -503,11 +503,21 @@ a {
   font-size: 17px;
 }
 
+.preview-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.preview-note span {
+  opacity: 0.72;
+}
+
 .maps-link {
-  justify-self: center;
   padding: 6px 12px;
   color: inherit;
-  font-size: 14px;
   text-underline-offset: 3px;
 }
 
@@ -2438,6 +2448,13 @@ input::-webkit-search-cancel-button {
     justify-self: start;
     inset: auto;
     margin: 0 76px 84px 24px;
+  }
+}
+
+/* 高さが足りない iPhone（mini・SE）では、1行に収める */
+@media (orientation: landscape) and (max-height: 385px) {
+  .preview-note span {
+    display: none;
   }
 }
 

@@ -328,8 +328,21 @@ function recorded(name, file) {
       ...rest,
     };
   };
+  const clock = [];
+  let passed = 0;
+  for (const step of answer.legs.flatMap((leg) => leg.steps)) {
+    clock.push([along[step.intersections[0].geometry_index], passed]);
+    passed += step.duration;
+  }
+  /** 計算では、出発から m メートルまで何秒かかるか */
+  const secondsAt = (m) => {
+    const i = Math.max(1, clock.findIndex(([from]) => from > m));
+    if (m >= clock.at(-1)[0]) return passed;
+    const [[a, start], [b, end]] = [clock[i - 1], clock[i]];
+    return start + ((m - a) / (b - a)) * (end - start);
+  };
   const [lat, lng] = points.at(-1);
-  return { name, answer, length: along.at(-1), at, lat, lng };
+  return { name, answer, length: along.at(-1), at, secondsAt, lat, lng };
 }
 
 /** 本物の返事を記録した道のり */
@@ -374,14 +387,14 @@ export function createMapFake({ answer = () => ROUTES.umihotaru.answer, places =
   return { state, install };
 }
 
-/** GPS の代わり。window.__gps({lat, lng, heading, speed}) で位置を送る。 */
+/** GPS の代わり。window.__gps({lat, lng, heading, speed, time}) で位置を送る。time は測った時刻（省くと、いま）。 */
 export function installGpsFake() {
   let ok = null;
   let last = null;
   const send = () => {
     if (!ok || !last) return;
-    const { lat, lng, heading = null, speed = 0, accuracy = 8 } = last;
-    ok({ timestamp: Date.now(), coords: { latitude: lat, longitude: lng, accuracy, heading, speed, altitude: null, altitudeAccuracy: null } });
+    const { lat, lng, heading = null, speed = 0, accuracy = 8, time = Date.now() } = last;
+    ok({ timestamp: time, coords: { latitude: lat, longitude: lng, accuracy, heading, speed, altitude: null, altitudeAccuracy: null } });
   };
   Object.defineProperty(Navigator.prototype, 'geolocation', {
     get: () => ({

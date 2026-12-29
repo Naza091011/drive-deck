@@ -145,10 +145,14 @@ async function open({ screen = PORTRAIT, settings = OSM, tokens = TOKENS, claude
       sessionStorage.setItem('gps', JSON.stringify(f));
       window.__gps(f);
     }, fix);
-  /** 記録した道のりの上を、from から to（m）まで走らせる。 */
-  const ride = async (route, from, to, { every = 60, speed = 15 } = {}) => {
-    for (let m = from; m < to; m += every) await move(route.at(m, { speed }));
-    await move(route.at(to, { speed }));
+  /** 記録した道のりの上を、from から to（m）まで走らせる。位置の時刻は、計算の slow 倍の時間をかけて走ったものにする。 */
+  let clock = Date.now();
+  const ride = async (route, from, to, { every = 60, speed = 15, slow = 1 } = {}) => {
+    for (let m = from, before = from; ; before = m, m = Math.min(to, m + every)) {
+      clock += (route.secondsAt(m) - route.secondsAt(before)) * slow * 1000;
+      await move(route.at(m, { speed, time: clock }));
+      if (m >= to) return;
+    }
   };
   return { context, page, spotify, claude: claudeFake, map: mapFake.state, hosts, move, ride, problems };
 }

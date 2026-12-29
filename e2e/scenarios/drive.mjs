@@ -33,6 +33,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     await page.getByRole('button', { name: /海ほたるPA/ }).click();
     await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
     assert.match(await page.locator('.preview-time').innerText(), /53\.4 km[\s\S]*\d\d:\d\d 着/);
+    assert.match(await page.locator('.preview-note').innerText(), /^渋滞は含みません\s*渋滞も見るならGoogleマップ$/);
     await page.waitForTimeout(1500);
     await shot(page, '03-preview');
 
@@ -112,6 +113,26 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     await move(haneda.at(60, { speed: 8 }));
     await page.waitForTimeout(1500);
     assert.equal(map.routes.length, 3, '新しい道に乗ったら、もう聞かない');
+  });
+
+  scenario('案内: のろのろ運転が続くと、到着を遅く見積もり直す', async (open) => {
+    const { page, ride } = await open(driving());
+    await says(page, '次の信号を左');
+    const shown = async () => {
+      const [, h = 0, m] = /^(?:(\d+)時間)?(?:(\d+)分)?$/.exec(await page.locator('.eta-time').innerText());
+      return Number(h) * 60 + Number(m ?? 0);
+    };
+    const planned = (at) => (umihotaru.secondsAt(umihotaru.length) - umihotaru.secondsAt(at)) / 60;
+    await ride(umihotaru, 0, 8_000);
+    await eventually(async () => Math.abs((await shown()) - planned(8_000)) <= 1, '計算どおりに走っている間は、計算のまま');
+    await ride(umihotaru, 8_000, 24_000, { every: 200, speed: 10, slow: 2 });
+    await eventually(async () => (await shown()) > planned(24_000) * 1.25 && (await shown()) < planned(24_000) * 2, 'この先も混んでいるとみる');
+    const slow = await shown();
+    const arrival = await page.locator('.eta b').innerText();
+    const expected = await page.evaluate((m) => [0, 1].map((late) => new Date(Date.now() + (m - late) * 60_000).toTimeString().slice(0, 5)), slow);
+    assert.ok(expected.includes(arrival), `到着の時刻も、残りの時間に合う（${arrival} / ${expected}）`);
+    await page.reload(); // iPhone がこのアプリを終了させた
+    await eventually(async () => Math.abs((await shown()) - slow) <= 1, '開き直しても、混み具合を忘れない');
   });
 
   scenario('案内: 圏外で開き直しても、続きから案内する', async (open) => {
@@ -257,7 +278,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     const before = [...hosts];
     assert.deepEqual(before.filter((h) => PROHIBITED.test(h)), []);
     const popup = context.waitForEvent('page');
-    await page.getByRole('link', { name: 'Googleマップで案内する' }).click();
+    await page.getByRole('link', { name: '渋滞も見るならGoogleマップ' }).click();
     const url = new URL((await popup).url());
     assert.equal(url.searchParams.get('destination'), `${umihotaru.lat},${umihotaru.lng}`);
     assert.equal(url.searchParams.get('dir_action'), 'navigate');
@@ -274,12 +295,27 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
         .map((e) => `${e.className}「${e.textContent}」`),
     );
 
+  const SMALL_WIDE = { viewport: { width: 667, height: 375 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } };
+  const MINI_WIDE = { viewport: { width: 812, height: 375 }, insets: { top: 0, bottom: 21, left: 50, right: 50 } };
+  scenario('見やすさ: 出発前の画面が、どの大きさでも切れない', async (open) => {
+    for (const [name, screen] of Object.entries({ 縦: PORTRAIT, 横: LANDSCAPE, 小さいiPhoneの縦: SMALL, 小さいiPhoneの横: SMALL_WIDE, miniの横: MINI_WIDE })) {
+      const { page, context, problems } = await open({ screen, gps: umihotaru.at(0, { speed: 0 }), storage: trip(null) });
+      await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+      await page.locator('.player-controls button').first().waitFor();
+      const parts = '.preview-head > *, .preview-time > *, .preview-actions > *, .preview-note a, .player-controls button, .deck-buttons button';
+      assert.deepEqual(await overflowing(page, parts), [], name);
+      await shot(page, `03-preview-${name}`);
+      assert.deepEqual(problems, [], name);
+      await context.close();
+    }
+  });
+
   for (const [name, screen, island] of [
     ['縦', PORTRAIT],
     ['横（カメラが左）', LANDSCAPE, 90],
     ['横（カメラが右）', LANDSCAPE, 270],
     ['小さいiPhoneの縦', SMALL],
-    ['小さいiPhoneの横', { viewport: { width: 667, height: 375 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }],
+    ['小さいiPhoneの横', SMALL_WIDE],
   ]) {
     scenario(`見やすさ: ${name}で、案内も操作も切れない`, async (open) => {
       const { page, ride } = await open(

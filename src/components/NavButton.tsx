@@ -99,12 +99,12 @@ export function StartButton({ target, small, again }: Props) {
   );
 }
 
-/** この画面の案内の代わりに、Google マップの案内を使う。 */
+/** この画面の案内の代わりに、Google マップの案内を使う。渋滞も見て道を選び、声でも案内してくれる。 */
 export function GoogleMapsLink({ target }: { target: Destination }) {
   const { offer, ...link } = useMapsLink(target);
   return (
     <a {...link} className="maps-link" onClick={offer}>
-      Googleマップで案内する
+      渋滞も見るならGoogleマップ
     </a>
   );
 }

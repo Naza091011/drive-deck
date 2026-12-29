@@ -31,7 +31,7 @@ iPhone のホーム画面に置ける Web アプリ「Drive Deck」のコード�
 | 現在地を使う | `src/lib/geo.ts`、`src/components/Location.tsx` |
 | 無料の地図を出す | `src/components/OsmMap.tsx`、`src/lib/osm/style.ts` |
 | 場所と住所を探す（無料） | `src/lib/osm/search.ts`、`src/components/SearchSheet.tsx` |
-| 車の道順と、曲がり角の案内（無料） | `src/lib/osm/valhalla.ts`、`src/lib/osm/route.ts`、`src/lib/osm/guidance.ts`、`src/lib/drive.ts` |
+| 車の道順と、曲がり角の案内（無料） | `src/lib/osm/valhalla.ts`、`src/lib/osm/route.ts`、`src/lib/osm/guidance.ts`、`src/lib/drive.ts`。進み具合から到着時刻を直すのは `src/lib/osm/pace.ts` |
 | Google マップを使う | `src/components/GoogleMap.tsx`、`src/lib/google.ts`。リンクで開くだけなら `src/lib/nav.ts` |
 | Spotify とつなぐ | ログイン `src/lib/spotify-auth.ts`、再生 `src/lib/spotify.ts`、検索とプレイリスト `src/lib/spotify-library.ts`、画面 `src/components/Music.tsx` |
 | アプリの中で Claude に聞く | `src/lib/claude.ts`、`src/lib/chat.ts`、`src/components/ClaudePanel.tsx`。キーなしで Claude のアプリを開くだけなら `src/lib/claude-app.ts` |
@@ -60,6 +60,7 @@ iPhone のホーム画面に置ける Web アプリ「Drive Deck」のコード�
 
 - **鍵やパスワードを、コードに書かない。** 公開しているリポジトリは誰でも読める。Drive Deck では、使う人が自分の iPhone に入れる形にしている（`src/components/SettingsSheet.tsx`）。
 - **無料の地図・検索・道順は、寄付などで動く公共サービス。** 個人で使う範囲にとどめ、「1秒に1回まで」の約束を守る（`src/lib/osm/turns.ts`）。大勢が使うアプリには向かない。
+- **渋滞つきの道順は、曲がり角の案内と組み合わせられない。** Google の渋滞は無料枠でも使えるが、その上に自分で案内を作ることは規約で禁止されている。ほかの会社の無料枠にも、日本の渋滞を車の案内に使えるものは見つからなかった（2026年12月）。
 - **地図やデータの出典を、画面に出す。** 条件は `README.md` の「データと使用条件」にある。
 
 ## 店と信号のデータ
