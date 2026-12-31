@@ -16,7 +16,7 @@ import {
   useLabelsDate,
   type LabelFile,
 } from '../lib/labels';
-import { forgetRoutes, placeKey } from '../lib/places';
+import { placeKey } from '../lib/places';
 import { cleanKey, updateSettings, useSettings, type Engine } from '../lib/settings';
 import {
   canBrowseLibrary,
@@ -29,7 +29,7 @@ import {
 } from '../lib/spotify-auth';
 import { useStore } from '../lib/store';
 import { showToast, showUndo } from '../lib/toast';
-import { clearTrip, refreshRoute } from '../lib/trip';
+import { clearTrip, setTolls } from '../lib/trip';
 import { CloseIcon, LabelIcon } from './Icons';
 import { placeHere, type LabelTarget } from './LabelSheet';
 
@@ -115,7 +115,7 @@ export function SettingsSheet({ section, onClose, onLabel }: Props) {
           ) : (
             <>
               <p className="hint">
-                次に曲がる所が何個目の信号かを、この画面で案内します。無料で、キーもいりません。渋滞はわかりませんが、走り出すと、実際の進み具合に合わせて到着時刻を直します。混んでいたら、地図の「迂回」で別の道に変えられます。
+                次に曲がる所が何個目の信号かを、この画面で案内します。無料で、キーもいりません。出発前は2〜3本の道から選べて、地図でほかの道を押すと、そこを通る道に変わります。渋滞はわかりませんが、走り出すと、実際の進み具合に合わせて到着時刻を直します。混んでいたら、地図の「迂回」で別の道に変えられます。
               </p>
               <h3>有料道路</h3>
               <Choice
@@ -125,12 +125,11 @@ export function SettingsSheet({ section, onClose, onLabel }: Props) {
                   ['use', '使う'],
                   ['avoid', '使わない'],
                 ]}
-                onChange={(choice) => {
-                  updateSettings({ tolls: choice === 'use' });
-                  forgetRoutes();
-                  void refreshRoute();
-                }}
+                onChange={(choice) => void setTolls(choice === 'use')}
               />
+              <p className="hint">
+                「使わない」では、有料の道とフェリーを避けます。無料の高速やバイパスは通ります。橋など、ほかに行き方がないときだけは、有料の道も使います。
+              </p>
               <p className="hint">
                 信号の数は、OpenStreetMapの地図のデータから数えています。載っていない信号もあるので、距離・交差点の名前・標識も一緒に見てください。現在地と行き先は、道を計算する無料のサーバー（OpenStreetMapのFOSSGIS・Nominatim、国土地理院）に送られます。
               </p>

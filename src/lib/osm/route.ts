@@ -1,4 +1,5 @@
 import { distanceM, type LatLng } from '../geo';
+import { callRoad } from './roads';
 
 /** 矢印の向き */
 export type Turn =
@@ -74,6 +75,24 @@ export interface Guide {
   lights: Light[] | null;
 }
 
+/** 通る道の名前と、その区間 */
+export interface Stretch {
+  name: string;
+  from: number;
+  to: number;
+}
+
+/** 経路の返事から読み取ったもの */
+export interface Reading {
+  path: LatLng[];
+  guide: Guide;
+  names: Stretch[];
+  /** 有料の区間 */
+  tolls: Range[];
+  /** フェリーに乗る */
+  ferry: boolean;
+}
+
 /* ---------- 受け取ったデータの形（OSRM 形式のうち使う所だけ） ---------- */
 
 interface ApiIntersection {
@@ -137,10 +156,10 @@ export function measure(path: LatLng[]): number[] {
 
 /* ---------- 名前 ---------- */
 
-const JAPANESE = /[\u3040-\u30ff\u3400-\u9fff]/;
+export const JAPANESE = /[\u3040-\u30ff\u3400-\u9fff]/;
 
 /** 全角の英数字を半角にそろえ、かっこ書きを落とす。 */
-const tidy = (name: string) =>
+export const tidy = (name: string) =>
   name
     .normalize('NFKC')
     .replace(/\([^)]*\)/g, '')
@@ -152,7 +171,12 @@ function japanese(names: string | undefined, separator: string): string[] {
   return [...new Set(list.filter(Boolean))];
 }
 
-const rawRoad = (step: ApiStep) => (step.name ?? '').split('; ').find((n) => JAPANESE.test(n));
+/** 「半蔵門; 内堀通り」のように、交差点や橋の名前と並んでいることがある。道らしい名前を選ぶ。 */
+const ROADLIKE = /(通り?|筋|線|道|路|号|環状|京浜|バイパス|ライン|ルート)$/;
+function rawRoad(step: ApiStep): string | undefined {
+  const names = (step.name ?? '').split('; ').filter((n) => JAPANESE.test(n));
+  return names.find((n) => ROADLIKE.test(tidy(n))) ?? names[0];
+}
 const roadRef = (step: ApiStep) => step.ref?.split('; ')[0];
 /** E16・C2・K6 のような高速の番号 */
 const isHighwayRef = (ref: string | undefined) => !!ref && /^[A-Z]{1,2}\d{0,3}[A-Z]?$/.test(ref);
@@ -234,7 +258,7 @@ function lanesOf(step: ApiStep): Lane[] | undefined {
 }
 
 /** 経路の返事を、地図に引く線と道案内に分ける。 */
-export function readRoute(route: ApiRoute): { path: LatLng[]; guide: Guide } {
+export function readRoute(route: ApiRoute): Reading {
   const path = decodeLine(route.geometry);
   const along = measure(path);
   const total = along.at(-1) ?? 0;
@@ -336,7 +360,22 @@ export function readRoute(route: ApiRoute): { path: LatLng[]; guide: Guide } {
     else joints.push([where, open]);
   }
 
-  return { path, guide: { steps: list, along, clock, highways: ranges('motorway'), tunnels: ranges('tunnel'), joints, lights: null } };
+  const names: Stretch[] = [];
+  steps.forEach((step, i) => {
+    const [from, to] = [at(step), at(steps[i + 1])];
+    const middle = step.intersections[step.intersections.length >> 1]!;
+    const road = rawRoad(step);
+    const name = callRoad(road && tidy(road), step.ref, path[middle.geometry_index]!);
+    if (name && to > from) names.push({ name, from, to });
+  });
+
+  return {
+    path,
+    guide: { steps: list, along, clock, highways: ranges('motorway'), tunnels: ranges('tunnel'), joints, lights: null },
+    names,
+    tolls: ranges('toll'),
+    ferry: ranges('ferry').length > 0,
+  };
 }
 
 /** 値のない項目を落とす。 */

@@ -31,7 +31,7 @@ iPhone のホーム画面に置ける Web アプリ「Drive Deck」のコード�
 | 現在地を使う | `src/lib/geo.ts`、`src/components/Location.tsx` |
 | 無料の地図を出す | `src/components/OsmMap.tsx`、`src/lib/osm/style.ts` |
 | 場所と住所を探す（無料） | `src/lib/osm/search.ts`、`src/components/SearchSheet.tsx` |
-| 車の道順と、曲がり角の案内（無料） | `src/lib/osm/valhalla.ts`、`src/lib/osm/route.ts`、`src/lib/osm/guidance.ts`、`src/lib/drive.ts`。進み具合から到着時刻を直すのは `src/lib/osm/pace.ts`、混んだ道を避けるのは `src/lib/detour.ts` と `src/lib/osm/detour.ts` |
+| 車の道順と、曲がり角の案内（無料） | `src/lib/osm/valhalla.ts`、`src/lib/osm/route.ts`、`src/lib/osm/guidance.ts`、`src/lib/drive.ts`。出発前に2〜3本の道から選ぶのは `src/lib/choose.ts` と `src/components/RoadCards.tsx`、地図で押した道を通るのは `src/lib/osm/tap.ts`。進み具合から到着時刻を直すのは `src/lib/osm/pace.ts`、混んだ道を避けるのは `src/lib/detour.ts` と `src/lib/osm/detour.ts` |
 | Google マップを使う | `src/components/GoogleMap.tsx`、`src/lib/google.ts`。リンクで開くだけなら `src/lib/nav.ts` |
 | Spotify とつなぐ | ログイン `src/lib/spotify-auth.ts`、再生 `src/lib/spotify.ts`、検索とプレイリスト `src/lib/spotify-library.ts`、画面 `src/components/Music.tsx` |
 | アプリの中で Claude に聞く | `src/lib/claude.ts`、`src/lib/chat.ts`、`src/components/ClaudePanel.tsx`。キーなしで Claude のアプリを開くだけなら `src/lib/claude-app.ts` |

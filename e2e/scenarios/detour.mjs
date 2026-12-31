@@ -1,7 +1,7 @@
 import { ROUTES } from '../fakes.mjs';
 
 /** 「迂回」: この先の道を避けて、別の道に変える */
-export default function ({ assert, eventually, scenario, shot, LANDSCAPE, SMALL, PORTRAIT }) {
+export default function ({ assert, eventually, scenario, shot, LANDSCAPE, SMALL, PORTRAIT, OSM }) {
   const { hoshigaoka: road, detour } = ROUTES;
   /** 迂回の道を記録したときに、車がいた所 */
   const HERE = 2_000;
@@ -174,6 +174,19 @@ export default function ({ assert, eventually, scenario, shot, LANDSCAPE, SMALL,
     assert.equal(await phrase(page), '43個目の信号を左', '押すまでは変えない');
     await page.getByRole('button', { name: '変える', exact: true }).click();
     await says(page, '次の信号でUターン');
+  });
+
+  scenario('迂回: 有料を使わずに走っているとき、別の道が有料なら、変える前に確かめる', async (open) => {
+    const paid = structuredClone(detour.answer);
+    for (const { intersections } of paid.legs[0].steps.slice(2)) for (const place of intersections) place.classes = ['toll'];
+    const { page, map } = await stuck(open, { settings: { ...OSM, tolls: false }, answer: (body) => (body.exclude_locations ? paid : road.answer) });
+    assert.equal(map.routes.length, 1);
+    await button(page).click();
+    await toast(page, '別の道は有料です\n渋滞なしなら+2分').waitFor();
+    assert.equal(map.routes.length, 4, '有料でない道がないか、3回まで探す');
+    assert.equal(await phrase(page), '43個目の信号を左', '押すまでは変えない');
+    await page.getByRole('button', { name: '変える', exact: true }).click();
+    await says(page, '次の信号を左');
   });
 
   const SMALL_WIDE = { viewport: { width: 667, height: 375 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } };

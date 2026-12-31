@@ -1,7 +1,7 @@
 import { HERE, ROUTES } from '../fakes.mjs';
 
 /** アプリと一緒に公開している、店と施設のデータ（public/places/）。検索と、地図の目印に使う。 */
-export default function ({ assert, eventually, scenario, shot }) {
+export default function ({ assert, eventually, planned, scenario, shot }) {
   const { umihotaru } = ROUTES;
   const KAMAKURA = { lat: HERE.latitude, lng: HERE.longitude, speed: 0, heading: null };
   const search = async (page) => {
@@ -35,7 +35,7 @@ export default function ({ assert, eventually, scenario, shot }) {
     assert.ok(![...hosts].some((host) => /nominatim|gsi/.test(host)));
     await first.click();
     await page.locator('.preview-name strong', { hasText: 'みなとみらい駅' }).waitFor();
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
   });
 
   scenario('検索: 足りないときだけ、地図の検索にも聞く', async (open) => {

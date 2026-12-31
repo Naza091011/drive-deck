@@ -1,12 +1,14 @@
 import { getDrive, takeDetour } from './drive';
 import { formatDuration } from './format';
 import { getGeo } from './geo';
+import { isPaid } from './osm/choices';
 import { detours, MAX_SPOTS, uTurns } from './osm/detour';
 import { exitsOn } from './osm/lights';
 import { secondsAt } from './osm/route';
-import { pointAt, steadyHeading } from './osm/track';
-import { NoRoute } from './osm/valhalla';
-import { recomputeRoute, type RouteInfo } from './places';
+import { nearest, pointAt, steadyHeading } from './osm/track';
+import { orNull, type Wish } from './osm/valhalla';
+import { computeRoute, type RouteInfo } from './places';
+import { getSettings } from './settings';
 import { hideToast, showToast, showUndo } from './toast';
 import { getTrip, isSame } from './trip';
 
@@ -23,10 +25,12 @@ interface Found {
   extra: number;
   /** 途中でUターンする */
   turnsBack: boolean;
+  /** 有料を使わずに走っていたのに、有料の道を通る */
+  paid: boolean;
 }
-/** すぐに変えてよいか。遠回りの道とUターンする道は、ほかの道も探し、それしかなければ確かめてから変える。 */
-const isFine = ({ extra, turnsBack }: Found) => extra < LONG_MS && !turnsBack;
-const cost = ({ extra, turnsBack }: Found) => extra + (turnsBack ? LONG_MS : 0);
+/** すぐに変えてよいか。遠回りの道などは、ほかの道も探し、それしかなければ確かめてから変える。 */
+const isFine = ({ extra, turnsBack, paid }: Found) => extra < LONG_MS && !turnsBack && !paid;
+const cost = ({ extra, turnsBack, paid }: Found) => extra + (turnsBack ? LONG_MS : 0) + (paid ? LONG_MS : 0);
 
 /** 「迂回」: この先の道を避けて、別の道に変える。続けて押すと、さらに別の道を探す。 */
 export async function detour(): Promise<void> {
@@ -39,23 +43,29 @@ export async function detour(): Promise<void> {
   const unchanged = () => getDrive()?.route.path === path && isSame(getTrip().selected, selected);
 
   // 線の上の位置から計算する。測位のずれで、高架の下や隣の道から始めないため。
-  const here = pointAt({ path, along: guide.along }, track.progress);
+  const line = { path, along: guide.along };
+  const here = pointAt(line, track.progress);
   const [origin, heading] = track.joined || !fix ? [here, here.bearing] : [fix, steadyHeading(fix)];
   const planned = (secondsAt(guide, guide.along.at(-1) ?? 0) - secondsAt(guide, track.progress)) * 1000;
   const usual = uTurns(guide, track.progress);
+  const unpaid = (route.free ?? !getSettings().tolls) && !isPaid(route);
 
   let best: Found | null = null;
   try {
     const exits = await exitsOn(path, guide, track.progress, track.progress + LOOK_M);
-    for (const { through, avoid } of detours(path, guide, track.progress, fix?.speed ?? 0, exits)) {
-      const wish = { through, avoid: [...(route.avoid ?? []), ...avoid].slice(-2 * MAX_SPOTS) };
-      const next = await recomputeRoute(origin, heading, selected, wish).catch((error: unknown) => {
-        if (error instanceof NoRoute) return null;
-        throw error;
-      });
+    const wishes = detours(path, guide, track.progress, fix?.speed ?? 0, exits).map(({ through, avoid }): Wish => {
+      // 出発前に選んだ所は、避けた区間より先にあるものだけを通る
+      const until = nearest(line, avoid.at(-1)!, track.progress)?.at ?? Infinity;
+      const via = route.via?.filter(({ at = 0 }) => at > until) ?? [];
+      return { through, avoid: [...(route.avoid ?? []), ...avoid].slice(-2 * MAX_SPOTS), via, free: route.free };
+    });
+    if (wishes[0]?.via?.length) wishes.splice(1, 0, { ...wishes[0], via: [] }); // そこへ戻ると遠回りなら、あきらめる
+    for (const wish of wishes) {
+      const next = await computeRoute(origin, heading, selected, wish).catch(orNull);
       if (!unchanged()) break;
       if (!next) continue;
-      const found = { route: next, extra: next.durationMs - planned, turnsBack: !!next.guide && uTurns(next.guide, 0) > usual };
+      const turnsBack = !!next.guide && uTurns(next.guide, 0) > usual;
+      const found = { route: next, extra: next.durationMs - planned, turnsBack, paid: unpaid && isPaid(next) };
       if (isFine(found) || !best || cost(found) < cost(best)) best = found;
       if (isFine(found)) break;
     }
@@ -79,7 +89,7 @@ export async function detour(): Promise<void> {
   if (isFine(best)) change();
   else {
     const accept = () => (unchanged() ? change() : hideToast());
-    const why = extra < LONG_MS ? 'Uターンがある道です' : '別の道は遠回りです';
+    const why = best.paid ? '別の道は有料です' : extra < LONG_MS ? 'Uターンがある道です' : '別の道は遠回りです';
     showToast({ message: `${why}\n${time}`, action: { label: '変える', onClick: accept } }, SHOW_MS);
   }
 }

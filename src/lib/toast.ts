@@ -1,4 +1,4 @@
-import { createStore } from './store';
+import { createStore, storage } from './store';
 
 export interface Toast {
   /** 改行は、そのまま改行として出る */
@@ -19,6 +19,13 @@ export function showToast(next: Toast, ms = 6_000): void {
 export function hideToast(): void {
   clearTimeout(timer);
   toast.set(null);
+}
+
+/** この iPhone で、最初の1回だけ出す。`key` は、もう出したことを覚えておく名前。 */
+export function noticeOnce(key: string, message: string): void {
+  if (storage.read(key)) return;
+  storage.write(key, true);
+  showToast({ message }, 12_000);
 }
 
 /** 変えたことを知らせて、しばらくの間「元に戻す」を出す。 */

@@ -1,7 +1,7 @@
 import { ROUTES } from '../fakes.mjs';
 
 /** OpenStreetMap の地図と、曲がり角・信号の案内 */
-export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, SMALL, PORTRAIT }) {
+export default function ({ assert, eventually, planned, scenario, shot, OSM, LANDSCAPE, SMALL, PORTRAIT }) {
   const { umihotaru, haneda } = ROUTES;
   const PLACE = { name: umihotaru.name, category: 'パーキングエリア', lat: umihotaru.lat, lng: umihotaru.lng };
   const found = [
@@ -31,20 +31,22 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     await page.getByRole('button', { name: /海ほたるPA/ }).waitFor();
     await shot(page, '02-search');
     await page.getByRole('button', { name: /海ほたるPA/ }).click();
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
-    assert.match(await page.locator('.preview-time').innerText(), /53\.4 km[\s\S]*\d\d:\d\d 着/);
-    assert.match(await page.locator('.preview-note').innerText(), /^渋滞は含みません\s*渋滞も見るならGoogleマップ$/);
+    await planned(page, '56分');
+    assert.match(await page.locator('.road').innerText(), /53\.4 km\s+有料/);
+    assert.match(await page.locator('.preview-note').innerText(), /^渋滞なしなら\d\d:\d\d着\s*渋滞も見るならGoogleマップ$/);
+    assert.equal(await page.locator('.road').count(), 1, '有料の橋しか行き方がなければ、有料を使わない道は並べない');
+    const wish = ({ costing_options: { auto } }) => (auto.exclude_tolls ? '通らない' : auto.use_tolls === 0 ? '避ける' : '使う');
+    assert.deepEqual(map.routes.map(wish), ['使う', '避ける', '通らない']);
     await page.waitForTimeout(1500);
     await shot(page, '03-preview');
 
     const tolls = page.getByRole('switch', { name: '有料道路' });
     await tolls.click();
-    await eventually(() => map.routes.length === 2, '有料道路を使わない道を聞き直す');
-    assert.equal(map.routes[0].costing_options.auto.use_tolls, undefined);
-    assert.equal(map.routes[1].costing_options.auto.use_tolls, 0);
-    assert.ok(map.routes[1].at - map.routes[0].at >= 1000, '1秒に1回までの約束を守る');
+    await eventually(() => map.routes.length === 5, '有料道路を使わない道を聞き直す');
+    assert.ok(map.routes.every(({ at }, i) => i === 0 || at - map.routes[i - 1].at >= 1000), '1秒に1回までの約束を守る');
     await tolls.click();
-    await eventually(() => map.routes.length === 3, '元に戻す');
+    await eventually(() => map.routes.length === 8, '元に戻す');
+    assert.deepEqual(map.routes.map(wish).slice(3), ['避ける', '通らない', '使う', '避ける', '通らない']);
 
     await page.getByRole('button', { name: '海ほたるPAへナビ開始' }).click();
     await says(page, '次の信号を左');
@@ -78,7 +80,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     assert.match(await page.locator('.cue-detail').innerText(), /釜利谷JCT/);
     assert.equal(await page.locator('.eta-time').innerText(), '40分');
 
-    assert.equal(map.routes.length, 3, '走っている間は、道を聞き直さない');
+    assert.equal(map.routes.length, 8, '走っている間は、道を聞き直さない');
     assert.deepEqual([...hosts].filter((h) => PROHIBITED.test(h)), [], 'Google には何も問い合わせない');
     await page.getByRole('button', { name: '終了' }).click();
     await page.getByRole('button', { name: '海ほたるPAへナビ開始' }).waitFor();
@@ -200,7 +202,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     const { page, move } = await open({ gps: start, storage: trip(null) });
     const button = page.getByRole('button', { name: '現在地に戻る' });
     const following = page.locator('.round--on[aria-label="現在地に戻る"]');
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
     await turned(page, start, 0, '行き先を選んだときは、北を上にして道のり全体を見せる');
     await button.click();
     await following.waitFor();
@@ -262,7 +264,7 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
       storage: trip(null),
       map: { answer: (body, n) => (n === 1 ? { status: 400, body: { code: 'NoSegment', message: 'No suitable edges near location' } } : n === 2 ? null : umihotaru.answer) },
     });
-    await page.getByText('道のりを計算できませんでした').waitFor();
+    await page.getByText('道を計算できませんでした').waitFor();
     await page.getByRole('button', { name: '海ほたるPAへナビ開始' }).click();
     await page.getByText('道を計算できませんでした。').waitFor();
     await page.getByRole('button', { name: 'もう一度' }).click();
@@ -300,9 +302,9 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
   scenario('見やすさ: 出発前の画面が、どの大きさでも切れない', async (open) => {
     for (const [name, screen] of Object.entries({ 縦: PORTRAIT, 横: LANDSCAPE, 小さいiPhoneの縦: SMALL, 小さいiPhoneの横: SMALL_WIDE, miniの横: MINI_WIDE })) {
       const { page, context, problems } = await open({ screen, gps: umihotaru.at(0, { speed: 0 }), storage: trip(null) });
-      await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+      await planned(page, '56分');
       await page.locator('.player-controls button').first().waitFor();
-      const parts = '.preview-head > *, .preview-time > *, .preview-actions > *, .preview-note a, .player-controls button, .deck-buttons button';
+      const parts = '.preview-head > *, .road, .road > *, .preview-actions > *, .preview-note > *, .player-controls button, .deck-buttons button';
       assert.deepEqual(await overflowing(page, parts), [], name);
       await shot(page, `03-preview-${name}`);
       assert.deepEqual(problems, [], name);
@@ -372,10 +374,10 @@ export default function ({ assert, eventually, scenario, shot, OSM, LANDSCAPE, S
     const box = await page.locator('.map-host').boundingBox();
     await page.touchscreen.tap(box.x + 60, box.y + 120);
     await page.locator('.preview-name strong').waitFor();
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
     assert.equal(await page.locator('.pin').count(), 1);
     await page.reload();
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor(); // アプリが終了しても行き先が残る
+    await planned(page, '56分'); // アプリが終了しても行き先が残る
   });
 
   scenario('地図: 種類を替えると、Googleに切り替わって戻せる', async (open) => {

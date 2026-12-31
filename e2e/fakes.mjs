@@ -304,8 +304,7 @@ function decode(text) {
 }
 
 /** 記録した道のり。at(m) で、出発から m メートルの場所と向きがわかる。 */
-function recorded(name, file) {
-  const answer = fixture(file);
+function recorded(name, answer) {
   const points = decode(answer.geometry);
   const along = [0];
   const shrinkAt = (lat) => Math.cos((lat * Math.PI) / 180);
@@ -347,17 +346,33 @@ function recorded(name, file) {
 
 /** 本物の返事を記録した道のり */
 export const ROUTES = {
-  umihotaru: recorded('海ほたるPA', 'kamakura-kisarazu'),
-  haneda: recorded('羽田空港', 'shinjuku-haneda'),
-  toyota: recorded('豊田市', 'nagoya-toyota'),
-  hoshigaoka: recorded('星ヶ丘駅', 'nagoya-hoshigaoka'),
+  umihotaru: recorded('海ほたるPA', fixture('kamakura-kisarazu')),
+  haneda: recorded('羽田空港', fixture('shinjuku-haneda')),
+  toyota: recorded('豊田市', fixture('nagoya-toyota')),
+  hoshigaoka: recorded('星ヶ丘駅', fixture('nagoya-hoshigaoka')),
   /** 上の道を2km走った所で「迂回」を頼んだときの返事 */
-  detour: recorded('星ヶ丘駅', 'nagoya-hoshigaoka-detour'),
+  detour: recorded('星ヶ丘駅', fixture('nagoya-hoshigaoka-detour')),
 };
+
+/** 出発前に選べる、何本かの道 */
+export const ROADS = {
+  /** 太閤通（24分）・名古屋高速（23分、有料）・桜通（26分） */
+  hoshigaoka: fixture('nagoya-hoshigaoka-roads').map((road) => recorded('星ヶ丘駅', road)),
+  /** 地図で出来町通を押したときの返事（29分） */
+  hoshigaokaVia: recorded('星ヶ丘駅', fixture('nagoya-hoshigaoka-via')),
+  /** 3本とも首都高（43分・44分・48分） */
+  haneda: fixture('shinjuku-haneda-roads').map((road) => recorded('羽田空港', road)),
+  /** 有料を使わない道（1時間） */
+  hanedaFree: recorded('羽田空港', fixture('shinjuku-haneda-free')),
+};
+
+/** 有料の道もフェリーも通らないか */
+const isFree = ({ legs }) => !/"(toll|ferry)"/.test(JSON.stringify(legs));
 
 /**
  * ルート計算・検索の模擬。
- * answer: 依頼の中身（locations など）を受け取って、返すルート（または {status, body}）を決める。null なら圏外。
+ * answer: 依頼の中身（locations など）を受け取って、返すルート（何本か返すなら配列、断るなら {status, body}）を決める。null なら圏外。
+ * 返事を待たせるときは、Promise を返す。
  * places: 検索の言葉に含まれる語 → 返す場所
  */
 export function createMapFake({ answer = () => ROUTES.umihotaru.answer, places = {}, addresses = {}, tiles = true } = {}) {
@@ -366,14 +381,17 @@ export function createMapFake({ answer = () => ROUTES.umihotaru.answer, places =
 
   async function install(context) {
     await context.route('https://tiles.openfreemap.org/**', (route) => (state.tilesDown ? route.abort() : fulfillFromCache(route)));
-    await context.route('https://valhalla1.openstreetmap.de/**', (route) => {
+    await context.route('https://valhalla1.openstreetmap.de/**', async (route) => {
       const request = route.request();
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
       const body = request.postDataJSON();
       state.routes.push({ ...body, headers: request.headers(), at: Date.now() });
-      const result = state.answer(body, state.routes.length);
+      const result = await state.answer(body, state.routes.length);
       if (result === null) return route.abort();
-      return result.status ? json(route, result.status, result.body) : json(route, 200, { code: 'Ok', routes: [result] });
+      if (result.status) return json(route, result.status, result.body);
+      // 本物と同じに、有料の道を通らないように頼まれたら、有料の道やフェリーがある道は返さない
+      const roads = [result].flat().filter((road) => !body.costing_options.auto.exclude_tolls || isFree(road));
+      return roads.length > 0 ? json(route, 200, { code: 'Ok', routes: roads }) : json(route, 400, { code: 'NoRoute', message: 'Impossible route between points' });
     });
     await context.route('https://nominatim.openstreetmap.org/**', (route) => {
       const query = new URL(route.request().url()).searchParams;

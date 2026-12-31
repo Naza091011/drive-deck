@@ -1,7 +1,6 @@
 import { updateSettings, useSettings } from '../lib/settings';
 import { mapsAppLink, navHref, type NavTarget } from '../lib/nav';
-import { storage } from '../lib/store';
-import { hideToast, showToast } from '../lib/toast';
+import { hideToast, noticeOnce, showToast } from '../lib/toast';
 import { startDriving, type Destination } from '../lib/trip';
 import { NavIcon } from './Icons';
 
@@ -44,15 +43,6 @@ function useMapsLink(target: NavTarget) {
   };
 }
 
-const NOTICED_KEY = 'drive-deck.lightsNoticed';
-
-/** 信号の数は間違うこともあるので、最初の1回だけ伝える。 */
-function noticeOnce(): void {
-  if (storage.read(NOTICED_KEY)) return;
-  storage.write(NOTICED_KEY, true);
-  showToast({ message: '信号の数は地図のデータから数えています。地図にない信号もあるので、距離と標識も見てください。' }, 12_000);
-}
-
 interface Props {
   target: Destination;
   /** Claude の候補の横に置く小さい形 */
@@ -74,7 +64,7 @@ export function StartButton({ target, small, again }: Props) {
         className={className}
         aria-label={`${target.name}へナビ開始`}
         onClick={() => {
-          noticeOnce();
+          noticeOnce('drive-deck.lightsNoticed', '信号の数は地図のデータから数えています。地図にない信号もあるので、距離と標識も見てください。');
           startDriving(target);
         }}
       >

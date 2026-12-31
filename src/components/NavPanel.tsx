@@ -6,11 +6,12 @@ import { useGeo } from '../lib/geo';
 import { labelAt, useLabels } from '../lib/labels';
 import { plain, roundDistance } from '../lib/osm/guidance';
 import type { Step } from '../lib/osm/route';
-import { forgetRoutes, type Place } from '../lib/places';
-import { updateSettings, useSettings } from '../lib/settings';
-import { clearTrip, refreshRoute, useTrip, type Destination } from '../lib/trip';
+import type { Place } from '../lib/places';
+import { useSettings } from '../lib/settings';
+import { clearTrip, refreshRoute, setTolls, useTrip, type Destination } from '../lib/trip';
 import { CloseIcon, GearIcon, SearchIcon, TagIcon } from './Icons';
 import { GoogleMapsLink, StartButton } from './NavButton';
+import { RoadCards } from './RoadCards';
 import { Lanes, TurnIcon } from './TurnIcon';
 
 interface Props {
@@ -64,12 +65,7 @@ function Preview({ destination, onSearch, onLabel, driving }: PreviewProps) {
   const { fix } = useGeo();
   const { route } = destination;
   const now = useNow(15_000, !!route && !driving);
-
-  const switchTolls = () => {
-    updateSettings({ tolls: !tolls });
-    forgetRoutes();
-    void refreshRoute();
-  };
+  const arrival = route && formatClock(new Date(now + route.durationMs));
 
   return (
     <header className="nav nav--preview">
@@ -95,22 +91,26 @@ function Preview({ destination, onSearch, onLabel, driving }: PreviewProps) {
       </div>
       {!driving && (
         <>
-          <p className="preview-time">
-            {route ? (
-              <>
-                <b>{formatDuration(route.durationMs)}</b>
-                <span>{formatDistance(route.distanceM)}</span>
-                <span>{formatClock(new Date(now + route.durationMs))} 着</span>
-              </>
-            ) : route === null ? (
-              <span>道のりを計算できませんでした</span>
-            ) : (
-              <span>{fix ? '道のりを計算しています…' : '現在地がわかると、道のりが出ます'}</span>
-            )}
-          </p>
+          {engine === 'osm' ? (
+            <RoadCards destination={destination} />
+          ) : (
+            <p className="preview-time">
+              {route ? (
+                <>
+                  <b>{formatDuration(route.durationMs)}</b>
+                  <span>{formatDistance(route.distanceM)}</span>
+                  <span>{arrival} 着</span>
+                </>
+              ) : route === null ? (
+                <span>道のりを計算できませんでした</span>
+              ) : (
+                <span>{fix ? '道のりを計算しています…' : '現在地がわかると、道のりが出ます'}</span>
+              )}
+            </p>
+          )}
           <div className="preview-actions">
             {engine === 'osm' && (
-              <button type="button" className="toggle" role="switch" aria-checked={tolls} onClick={switchTolls}>
+              <button type="button" className="toggle" role="switch" aria-checked={tolls} onClick={() => void setTolls(!tolls)}>
                 <i />
                 有料道路
               </button>
@@ -119,7 +119,7 @@ function Preview({ destination, onSearch, onLabel, driving }: PreviewProps) {
           </div>
           {engine === 'osm' && (
             <p className="preview-note">
-              {route && <span>渋滞は含みません</span>}
+              {arrival && <span>渋滞なしなら{arrival}着</span>}
               <GoogleMapsLink target={destination} />
             </p>
           )}

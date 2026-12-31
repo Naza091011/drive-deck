@@ -123,7 +123,7 @@ async function open({ screen = PORTRAIT, settings = OSM, tokens = TOKENS, claude
       settings,
       tokens,
       {
-        ...(settings ? { 'drive-deck.installHintClosed': true } : {}), // 設定がなければ、はじめて開いた人とみなす
+        ...(settings ? { 'drive-deck.installHintClosed': true, 'drive-deck.roadsNoticed': true } : {}), // 設定がなければ、はじめて開いた人とみなす
         ...(locationAllowed ? { 'drive-deck.locationAuto': true } : {}),
         ...storage,
       },
@@ -177,11 +177,17 @@ const eventually = async (check, message, ms = 6_000) => {
   throw last ?? new Error(message);
 };
 
-/** 名前の一部を渡すと、それを含む場面だけを試す。 */
-const only = process.argv[2];
+/** 出発前の画面に、選んでいる道の時間が出て、ほかの道も探し終わるまで待つ。 */
+const planned = async (page, time) => {
+  await page.locator('.road[aria-checked=true] strong', { hasText: time }).waitFor();
+  await page.locator('.road--waiting').waitFor({ state: 'detached' });
+};
+
+/** 名前の一部を渡すと、それを含む場面だけを試す（「道選び|迂回」のように、いくつかを並べてもよい）。 */
+const only = process.argv[2] && new RegExp(process.argv[2]);
 const queue = [];
 const scenario = (name, run, { clipboard = false } = {}) => {
-  if (!only || name.includes(only)) queue.push({ name, run, clipboard });
+  if (!only || only.test(name)) queue.push({ name, run, clipboard });
 };
 
 let failed = 0;
@@ -201,8 +207,8 @@ async function runOne({ name, run }) {
   }
 }
 
-const tools = { assert, dismissGoogleDialog, eventually, scenario, shot, GOOGLE, OSM, TOKENS, driveAdvisor, PORTRAIT, LANDSCAPE, SMALL };
-for (const file of ['drive', 'detour', 'shops', 'labels', 'music', 'google', 'claude', 'app']) (await import(`./scenarios/${file}.mjs`)).default(tools);
+const tools = { assert, dismissGoogleDialog, eventually, planned, scenario, shot, GOOGLE, OSM, TOKENS, driveAdvisor, PORTRAIT, LANDSCAPE, SMALL };
+for (const file of ['drive', 'roads', 'detour', 'shops', 'labels', 'music', 'google', 'claude', 'app']) (await import(`./scenarios/${file}.mjs`)).default(tools);
 
 // 場面ごとに独立しているので同時に進める。クリップボードだけは全体で1つなので、使う場面は1列に並べる。
 const drain = async (list) => {

@@ -1,11 +1,13 @@
 import { distanceM, getGeo, onGeo, type Fix } from './geo';
+import { isPaid, isTapped } from './osm/choices';
+import { uTurns } from './osm/detour';
 import { nextCue, type Cue } from './osm/guidance';
 import { enrich } from './osm/lights';
 import { advancePace, EVEN, pausePace, secondsLeft, type Pace } from './osm/pace';
-import type { Guide } from './osm/route';
+import { secondsAt, type Guide } from './osm/route';
 import { advance, isLost, resumeTrack, startTrack, steadyHeading, type Track } from './osm/track';
-import { NoRoute } from './osm/valhalla';
-import { recomputeRoute, type RouteInfo } from './places';
+import { orNull, type Wish } from './osm/valhalla';
+import { computeRoute, type RouteInfo } from './places';
 import { createStore, storage, useStore } from './store';
 import { showToast } from './toast';
 import { getTrip, isSame, onTrip, setRoute, type Destination } from './trip';
@@ -35,6 +37,8 @@ export function remaining({ route: { guide }, track, pace }: Drive): { distanceM
 }
 
 const ARRIVED_M = 35;
+/** 通ることにした所は、これくらい手前まで来たら、もう通ったものとする */
+const PASSED_M = 100;
 let usedFix: Fix | null = null;
 
 /** どの道をどこまで進んだか。iOS がこのアプリを終了させても、信号待ちの間に続きを出せるように残す。 */
@@ -83,7 +87,10 @@ function update(): void {
   const arrived = (sameLine && before.arrived) || (track.joined && (total - track.progress < ARRIVED_M || near));
   const searching = !arrived && isLost(track);
   store.set({ route: { ...route, guide }, track, pace, arrived, searching, cue: arrived || searching ? null : nextCue(guide, track.progress) });
-  if (searching && fix && !goBack(selected, fix)) void reroute(selected, fix, route.avoid);
+  if (searching && fix && !goBack(selected, fix)) void reroute(selected, fix);
+  const ahead = route.via?.filter(({ at = 0 }) => at > track.progress + PASSED_M);
+  // 通った所を外す。引き直したときに、後ろへ戻らないため。
+  if (ahead && track.joined && ahead.length < route.via!.length) setRoute(selected, { ...route, via: ahead });
 }
 
 /* ---------- 別の道に変える ---------- */
@@ -133,18 +140,19 @@ let asking = false;
 let restUntil = 0;
 let failures = 0;
 
-async function reroute(target: Destination, fix: Fix, avoid: RouteInfo['avoid']): Promise<void> {
+async function reroute(target: Destination, fix: Fix): Promise<void> {
   if (asking || Date.now() < restUntil || document.visibilityState !== 'visible') return;
   asking = true;
   try {
-    const heading = steadyHeading(fix);
-    const route = await recomputeRoute(fix, heading, target, { avoid }).catch((error: unknown) => {
-      if (avoid && error instanceof NoRoute) return recomputeRoute(fix, heading, target); // 避けた道を通らないと着けない
-      throw error;
-    });
+    const before = store.get()!;
+    const route = await replan(target, fix, before);
     failures = 0;
     // 待っている間に元の道へ戻っていたら、そのまま続ける
-    if (store.get()?.searching && isSame(getTrip().selected, target)) setRoute(target, route);
+    if (store.get()?.searching && isSame(getTrip().selected, target)) {
+      setRoute(target, route);
+      const missed = before.route.via?.filter((via) => isTapped(via) && !route.via?.some(({ name }) => name === via.name)) ?? [];
+      if (missed.length > 0) showToast({ message: `${missed.map(({ name }) => `「${name}」`).join('')}は\n通らない道に変えました` });
+    }
   } catch (error) {
     failures += 1;
     console.warn('ルートを引き直せませんでした', error);
@@ -153,6 +161,45 @@ async function reroute(target: Destination, fix: Fix, avoid: RouteInfo['avoid'])
     // 無料の公共サービスなので、つながらないときは間隔を空けていく
     restUntil = Date.now() + Math.min(60_000, 4_000 * 2 ** failures);
   }
+}
+
+/** 通ることにした所へ戻るために、これ以上は遠回りしない */
+const BACK_MS = 5 * 60_000;
+/** Uターン1回を、これだけ長くかかるのと同じとみる */
+const UTURN_MS = 10 * 60_000;
+const cost = ({ durationMs, guide }: RouteInfo) => durationMs + (guide ? uTurns(guide, 0) * UTURN_MS : 0);
+
+/**
+ * 有料を使わない道を選んだあとで、自分から有料の道に乗ったか（m/秒は、時速70km）。
+ * 高架の下を走っているときに、上の有料の道と取り違えないように、速さも見る。
+ */
+const tookTollRoad = ({ tolls }: RouteInfo, { speed }: Fix): boolean => (tolls?.[0]?.[0] ?? Infinity) < 50 && (speed ?? 0) > 19.4;
+
+/** いまの所から引き直す。出発前に選んだ道や、「迂回」で避けた所は、できるだけ守る。 */
+async function replan(target: Destination, fix: Fix, { route, track }: Drive): Promise<RouteInfo> {
+  const { avoid, guide } = route;
+  let { via = [], free } = route;
+  const request = (wish: Wish) => computeRoute(fix, steadyHeading(fix), target, { ...wish, free });
+  /** 選んだ道に戻る */
+  const chosen = async () => (via.length > 0 ? request({ avoid, via }).catch(orNull) : null);
+  /** 好きなように行く。避けた道を通らないと着けないなら、避けずに頼み直す。 */
+  const any = async () => (avoid && (await request({ avoid }).catch(orNull))) || request({});
+
+  let back = await chosen();
+  let other = back ? null : await any();
+  if (free && tookTollRoad((back ?? other)!, fix)) {
+    // もう選んだ道には戻らず、有料の道を使うかは設定に従う。地図で押した所だけは通る
+    free = undefined;
+    via = via.filter(isTapped);
+    back = await chosen();
+    other = back ? null : await any();
+  }
+  if (!back) return other!;
+  const planned = (secondsAt(guide, guide.along.at(-1) ?? 0) - secondsAt(guide, track.progress)) * 1000;
+  if (cost(back) < planned + BACK_MS) return back;
+  other = await any();
+  if (free && isPaid(other) && !isPaid(back)) return back; // 有料を使わない道を選んだので、遠回りでも、有料の道には変えない
+  return cost(back) < cost(other) + BACK_MS ? back : other;
 }
 
 /* ---------- 信号と IC の名前を足す ---------- */
@@ -165,9 +212,10 @@ async function addLights(target: Destination, route: RouteInfo): Promise<void> {
   if (Date.now() - (tried.get(route.path) ?? -Infinity) < RETRY_MS) return;
   tried.set(route.path, Date.now());
   const guide = await enrich(route.path, route.guide);
+  if (guide.lights) tried.delete(route.path); // 別の道を選んでから、この道に戻したときも、すぐ足せるように
   // 読んでいる間に別の道へ変わっていたら捨てる
-  const { selected } = getTrip();
-  if (isSame(selected, target) && selected?.route?.path === route.path) setRoute(target, { ...route, guide });
+  const now = getTrip().selected;
+  if (isSame(now, target) && now?.route?.path === route.path) setRoute(target, { ...now.route, guide });
 }
 
 /** アプリの起動時に1度呼ぶ。戻り値で停止。 */

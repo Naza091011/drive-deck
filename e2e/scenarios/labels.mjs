@@ -2,7 +2,7 @@ import { LABELS_JSON, makeZip, STARRED_JSON, TAKEOUT } from '../../test/fixtures
 import { HERE, ROUTES } from '../fakes.mjs';
 
 /** 自分で付けたラベルと、Google マップから取り込んだラベル（場所はどれも公共の場所） */
-export default function ({ assert, dismissGoogleDialog, eventually, scenario, shot, GOOGLE, LANDSCAPE, OSM }) {
+export default function ({ assert, dismissGoogleDialog, eventually, planned, scenario, shot, GOOGLE, LANDSCAPE, OSM }) {
   const file = (data, name = 'takeout-20240501T000000Z-1-001.zip', mimeType = 'application/zip') => ({ name, mimeType, buffer: Buffer.from(data) });
   const label = (name, north, east, extra = {}) => ({ name, lat: HERE.latitude + north / 111_195, lng: HERE.longitude + east / 90_700, ...extra });
   const MINE = [label('友達の家', 200, 0), label('職場', -60, 160, { kind: 'work' }), label('自宅', -120, -120, { kind: 'home', address: '神奈川県鎌倉市' })];
@@ -41,7 +41,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
       await page.waitForTimeout(1200);
     }
     await title(page, '地図で選んだ場所');
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
     await shot(page, '66-label-button');
     const routes = map.routes.length;
 
@@ -267,6 +267,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
   scenario('ラベル: 走っている間も、今いる所に付けられて、案内は続く', async (open) => {
     const { umihotaru } = ROUTES;
     const { page, map, ride } = await open({ gps: umihotaru.at(0, { speed: 0 }), storage: { 'drive-deck.trip': { at: Date.now(), engine: 'osm', trip: { candidates: [], drivingSince: null, selected: { name: umihotaru.name, lat: umihotaru.lat, lng: umihotaru.lng } } } } });
+    await planned(page, '56分');
     await page.getByRole('button', { name: 'ナビ開始' }).click();
     await ride(umihotaru, 0, 300);
     await page.locator('.cue-distance').waitFor();
@@ -284,7 +285,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
   scenario('ラベル: 横画面でも、ボタンと入力が切れない', async (open) => {
     const { umihotaru } = ROUTES;
     const { page } = await open({ screen: LANDSCAPE, settings: { ...OSM, theme: 'night' }, gps: umihotaru.at(0, { speed: 0 }), storage: { 'drive-deck.trip': { at: Date.now(), engine: 'osm', trip: { candidates: [], drivingSince: null, selected: { name: '大黒パーキングエリア 展望デッキ', lat: umihotaru.lat, lng: umihotaru.lng } } } } });
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
     await page.waitForTimeout(1500);
     await shot(page, '78-label-landscape');
     const nav = await page.locator('.nav').boundingBox();
@@ -338,7 +339,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     assert.deepEqual([map.routes, map.searches, map.addresses], [[], [], []], '選ぶまで、どこにも送らない');
     await row.click();
     await page.locator('.preview-name strong', { hasText: '友達の家' }).waitFor();
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
     assert.deepEqual(Object.values(map.routes.at(-1).locations.at(-1)).slice(0, 2), [35.3258, 139.5503]);
 
     await page.reload(); // 開き直しても残っている
@@ -360,7 +361,7 @@ export default function ({ assert, dismissGoogleDialog, eventually, scenario, sh
     await shot(page, '63-labels-map');
     await tap(page, 200, 0);
     await page.locator('.preview-name strong', { hasText: '友達の家' }).waitFor();
-    await page.locator('.preview-time b', { hasText: '56分' }).waitFor();
+    await planned(page, '56分');
     await page.getByRole('button', { name: '目的地を消す' }).click();
     await page.waitForTimeout(1500);
     await tap(page, -120, -120);

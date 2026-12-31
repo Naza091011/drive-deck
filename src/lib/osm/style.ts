@@ -36,6 +36,8 @@ const DAY = {
   nationalEdge: '#6a6a6a',
   highway: '#7b7b7b',
   highwayEdge: '#303030',
+  other: '#3f3f3f',
+  otherEdge: '#ffffff',
   rail: '#8f8f8f',
   text: '#111111',
   dim: '#4a4a4a',
@@ -60,6 +62,8 @@ const NIGHT: typeof DAY = {
   nationalEdge: '#0f0f0f',
   highway: '#b4b4b4',
   highwayEdge: '#0f0f0f',
+  other: '#e4e4e4',
+  otherEdge: '#000000',
   rail: '#5e5e5e',
   text: '#ffffff',
   dim: '#d4d4d4',
@@ -307,6 +311,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
     version: 8,
     sources: {
       tiles: { type: 'vector', url: TILES },
+      others: empty,
       'route-far': empty,
       'route-near': empty,
       turn: empty,
@@ -373,6 +378,21 @@ export function mapStyle(theme: Theme): StyleSpecification {
       },
       ...roads('bridge'),
 
+      /* 出発する前に選べる、ほかの道 */
+      {
+        id: 'others-edge',
+        type: 'line',
+        source: 'others',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': c.otherEdge, 'line-width': routeWidth(4) },
+      },
+      {
+        id: 'others',
+        type: 'line',
+        source: 'others',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': c.other, 'line-width': routeWidth(-0.5) },
+      },
       /* 案内する道 */
       ...(['route-far', 'route-near'] as const).map(
         (source): Layer => ({
